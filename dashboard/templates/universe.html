@@ -1,0 +1,324 @@
+{% extends "base.html" %}{% block title %}{{ universe }}{% endblock %}
+{% block head %}<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>{% endblock %}
+{% block main %}
+<div class="pagehead"><div class="grow"><h1 id="title">{{ universe }}</h1><p class="lede" id="subtitle">&nbsp;</p></div>
+ <div class="row" style="margin:0;align-items:center"><span id="swFetchBox"></span>
+ <button id="btnRefresh" hidden>Rafraîchir depuis l'indice</button><button id="btnMeta">Modifier l'identité</button></div></div>
+<div class="tiles" id="tiles"></div>
+<div class="row" style="margin-bottom:14px"><div class="seg lg" id="tabs" data-value="overview">
+ <button data-v="overview">Aperçu</button><button data-v="data">Données</button><button data-v="quality">Qualité</button>
+ <button data-v="composition">Composition</button><button data-v="consumers">Lecteurs</button><button data-v="history">Historique</button><button data-v="runs">Passes</button></div></div>
+
+<section id="overview">
+ <div id="nostore" class="banner info" hidden></div>
+ <div class="card" id="ewCard"><div class="cardhead"><h2 class="grow">Indice équipondéré quotidien <span class="muted">· base 100</span></h2>
+  <div class="seg" id="ewLayer" data-value="clean"><button data-v="clean" title="Couche nettoyée">Nettoyée</button><button data-v="fx_eur" title="Convertie en euros">En euros</button><button data-v="raw" title="Devise locale, sans retraitement">Brute</button></div>
+  <div class="seg" id="ewPit" data-value="true"><button data-v="true" title="Membres du jour selon le registre">Membres du jour</button><button data-v="false">Tous les tickers</button></div></div>
+  <div id="ewLegend" class="legend"><span><i style="background:var(--s1)"></i>Équipondéré</span><span id="lgBench" hidden><i style="background:var(--s2)"></i><span id="lgBenchName">Indice de référence</span>, rebasé</span></div>
+  <div id="ewNote" class="banner warn" hidden></div>
+  <div id="ewChart" class="chart"></div>
+  <details class="method" id="ewMethod"><summary><b>Méthode</b> · moyenne des rendements journaliers des membres du jour, cumulée</summary>
+   <div class="body">Seuls les membres ayant un prix à la veille et au jour entrent dans la moyenne. Les entrées datées par la première donnée ou par l'amorçage du registre sont des hypothèses : le biais du survivant avant le premier suivi n'est pas corrigé.</div></details></div>
+ <div class="card" id="countCard"><div class="cardhead"><h2>Nombre de composants</h2></div>
+  <div class="legend"><span><i style="background:var(--s1)"></i>Membres au registre</span><span><i style="background:var(--s2)"></i>Membres avec un prix</span></div>
+  <div id="countChart" class="chart short"></div></div>
+</section>
+
+<section id="data" hidden>
+ <div class="card"><div class="cardhead"><h2 class="grow">Séries du store</h2>
+  <div class="seg" id="dLayer" data-value="raw"><button data-v="raw">Brute</button><button data-v="fx_eur">En euros</button><button data-v="clean">Nettoyée</button></div>
+  <label class="inline">Champ <select id="dField"></select></label>
+  <div class="seg" id="dTransform" data-value="level"><button data-v="level">Niveau</button><button data-v="rebase">Base 100</button><button data-v="cumret" title="Cumul des rendements quotidiens, en %">Cumul %</button></div>
+  <label class="inline">Depuis <input type="date" id="dStart"></label></div>
+  <label class="field" style="margin-bottom:10px">Séries affichées, 8 au plus (Ctrl+clic pour en choisir plusieurs)<select id="dTickers" multiple size="6" style="width:100%"></select></label>
+  <div class="legend" id="dLegend"></div><div id="dChart" class="chart"></div>
+  <p class="seghint" id="dInfo"></p></div>
+ <div class="card flush"><div class="cardhead"><h2>Dernières valeurs <span class="muted">· 15 dernières dates</span></h2></div>
+  <div class="scroll"><table id="dTable" class="tbl-first"><thead></thead><tbody></tbody></table></div></div>
+</section>
+
+<section id="quality" hidden>
+ <div class="card flush"><div class="cardhead"><h2 class="grow">Couverture par champ <span class="muted" id="qSub">· membres actifs, 252 derniers jours</span></h2>
+  <div class="seg" id="qLayer" data-value="raw"><button data-v="raw">Brute</button><button data-v="fx_eur">En euros</button><button data-v="clean">Nettoyée</button></div></div>
+  <div class="scroll"><table id="tq" class="tbl-first"><thead><tr><th data-sort>Champ</th><th data-sort>Depuis</th><th data-sort>Jusqu'au</th>
+  <th data-sort title="Estimée : écart médian entre deux dates du store">Fréquence</th><th data-sort title="Estimée : rythme auquel les valeurs changent (médiane des tickers)">Rythme de mise à jour</th>
+  <th class="num" data-sort title="Tickers ayant au moins une valeur, sortis compris">Tickers</th>
+  <th class="num" data-sort title="Membres actifs ayant au moins une valeur sur les 252 derniers jours">Actifs couverts</th>
+  <th class="num" data-sort title="Part des membres actifs sans valeur à la dernière date du champ">Manquants à la dernière date</th><th>Actifs sans valeur</th></tr></thead><tbody></tbody></table></div></div>
+ <div class="card flush"><div class="cardhead"><h2>Tickers à regarder <span class="muted" id="flagCount"></span></h2></div>
+  <div class="scroll"><table id="tflags" class="tbl-first"><thead><tr><th data-sort>Ticker</th><th data-sort>Statut</th><th>Signalements</th>
+  <th data-sort>Première valeur</th><th data-sort>Dernière valeur</th><th class="num" data-sort title="Nombre de jours consécutifs sans variation du prix à la fin de la série">Jours sans variation</th></tr></thead><tbody></tbody></table></div></div>
+</section>
+
+<section id="composition" hidden>
+ <div id="candidates"></div>
+ <div class="card"><details class="method" id="addBox" style="margin:0"><summary><b>Ajouter des tickers</b> · un par ligne ou séparés par des virgules, description facultative après « | »</summary>
+  <div class="body" style="padding-left:0"><textarea id="addText" placeholder="MC FP, ROG SW Equity&#10;SPY US Equity | ETF SPDR S&amp;P 500" style="min-height:80px;margin-top:8px"></textarea>
+  <div class="row" style="margin:10px 0 0;align-items:center"><label class="inline">Date d'entrée <input type="date" id="addDate"></label><button id="btnPreview">Aperçu</button><button id="btnAdd" class="primary">Ajouter</button><span id="addInfo" class="muted"></span></div></div></details></div>
+ <div class="card flush"><div class="cardhead"><input id="filter" placeholder="Filtrer par ticker ou nom" class="grow" style="max-width:360px">
+  <div class="seg" id="fStatus" data-value=""><button data-v="">Tous</button><button data-v="active">Actifs</button><button data-v="deprecated">Sortis</button></div>
+  <span class="muted grow" id="mCount" style="text-align:right"></span></div>
+  <div class="scroll"><table id="tm" class="tbl-first"><thead><tr><th data-sort>Ticker</th><th data-sort>Description</th><th data-sort>Entrée</th><th data-sort>Sortie</th>
+  <th data-sort>Renommage</th><th data-sort id="lastValTh">Dernière valeur</th><th data-sort title="Extraction Bloomberg du ticker : vide quand elle est active">Extraction</th><th></th></tr></thead><tbody></tbody></table></div></div>
+</section>
+
+<section id="consumers" hidden>
+ <div id="consWarn" class="banner warn" hidden></div>
+ <div class="card flush"><div class="cardhead"><h2>Qui lit cet univers</h2></div>
+  <div class="scroll"><table id="tc" class="tbl-first"><thead><tr><th data-sort>Lecteur</th><th data-sort>Nature</th><th data-sort>Statut</th><th data-sort>Horaire</th><th data-sort>Artefact lu</th><th>Champs</th><th>Notes</th></tr></thead><tbody></tbody></table></div>
+  <details class="method" style="padding:0 16px 10px"><summary><b>Source</b> · déclaré à la main dans config/consumers.yaml</summary><div class="body">Contrôle de cohérence : <code>python -m dl.consumers check</code></div></details></div>
+</section>
+<section id="history" hidden><div class="card flush"><div class="scroll"><table id="th" class="tbl-first"><thead><tr><th>Date</th><th class="num" title="Révision du registre après la modification">Révision</th><th>Origine</th><th>Entrées</th><th>Sorties</th><th>Autres opérations</th></tr></thead><tbody></tbody></table></div></div></section>
+<section id="runs" hidden><div class="card flush"><div class="cardhead"><h2>Passes d'extraction <span class="muted" id="runsSub"></span></h2></div>
+ <div class="scroll"><table id="tr" class="tbl-first"><thead><tr><th>Début</th><th>Statut</th><th>Profil</th><th>Poste</th><th id="periodTh">Jusqu'au</th><th class="num">Tickers demandés</th>
+ <th class="num" title="Couples (ticker, champ) en échec ou absents de la réponse Bloomberg. Détail par champ au survol.">Échecs et absents</th><th class="num" title="Devises sans taux de change">Change manquant</th><th>Erreur</th></tr></thead><tbody></tbody></table></div></div></section>
+{% endblock %}
+{% block script %}<script>
+const U = {{ universe|tojson }}; let META = null, MEMBERS = [], VOCAB = [], MEMBERS_DIRTY = true;
+const put = (p, b) => api("PUT", p, {...b, rev: META.rev}), post = (p, b) => api("POST", p, {...b, rev: META.rev});
+const today = () => new Date().toISOString().slice(0, 10);
+const SRC = {first_valid: "1re donnée", seed: "amorçage", git: "historique git", bds: "indice", index: "indice", manual: "saisie", ui: "saisie", request: "requête"};
+const srcLabel = s => s ? (SRC[s] || s) : "";
+
+$("#tiles").innerHTML = skTiles(3);
+const segs = {};
+
+async function reload() {
+  const [meta, reqs] = await Promise.all([api("GET", `/universes/${U}`), api("GET", "/requests").catch(() => [])]);
+  META = meta; META.open_requests = reqs.filter(r => r.universe === U && ["pending", "claimed", "done"].includes(r.status)).length;
+  if (!VOCAB.length) VOCAB = await api("GET", "/labels");
+  $("#title").textContent = META.name || U;
+  const kind = META.kind === "index" ? `indice ${META.source.index || ""}` : META.source.index ? `liste · ${META.source.index}` : "liste";
+  $("#subtitle").innerHTML = `${esc(U)} · ${esc(kind)}${META.labels.length ? " · " + esc(META.labels.map(id => (VOCAB.find(l => l.id === id) || {libelle: id}).libelle).join(", ")) : ""}
+    <span class="muted" title="Révision du registre, incrémentée à chaque modification">· révision ${META.rev}</span>`;
+  $("#btnRefresh").hidden = !META.source.index;
+  $("#swFetchBox").innerHTML = META.bloomberg ? switchHTML("swFetch", "Extraction Bloomberg", META.fetch_enabled) : `<span class="muted" title="Source : ${esc(META.source.type || "")}">Alimenté hors Bloomberg</span>`;
+  if (META.bloomberg) $("#swFetch").onchange = e => { const on = e.target.checked;
+    put(`/universes/${U}/fetch`, {enabled: on}).then(() => { toast(on ? "Extraction Bloomberg réactivée" : "Extraction Bloomberg coupée"); return reload(); }).catch(err => { e.target.checked = !on; fail(err); reload(); }); };
+  const c = META.consumers || {n: 0, by_status: {}}, r = META.last_run || {};
+  const firstLoad = !$("#tiles .tile:not(.skel)");
+  $("#tiles").innerHTML = [
+    `<div class="tile"><div class="k">Composition</div><div class="main"><span class="v">${nf(META.n_active)}</span><span class="unit">${META.n_active > 1 ? "tickers actifs" : "ticker actif"}</span></div>
+      <dl class="kv"><dt>Sortis, toujours extraits</dt><dd>${nf(META.n_deprecated)}</dd><dt>Extraction coupée</dt><dd>${META.n_fetch_off ? plural(META.n_fetch_off, "ticker") : "aucun ticker"}</dd>
+      <dt>Modifiée le</dt><dd>${META.composition_updated_at ? fmtDayY(META.composition_updated_at) : "—"} ${META.composition_age_bd > 65 ? ageCell(META.composition_age_bd, 65, 130) : ""}</dd>
+      <dt>Requêtes Bloomberg en attente</dt><dd>${META.open_requests ? `<a href="${UI}/requests">${META.open_requests}</a>` : 0}</dd></dl></div>`,
+    `<div class="tile"><div class="k">Données du store</div><div class="main"><span class="v">${META.data_date ? fmtDayY(META.data_date) : "aucune"}</span>
+      ${META.data_age_bd > 1 ? ageCell(META.data_age_bd, 1, 3) : META.data_date ? `<span class="unit">dernière date</span>` : ""}</div>
+      <dl class="kv"><dt>Dernière passe</dt><dd>${r.started_at ? fmtDT(r.started_at) : "jamais"}</dd><dt>Résultat</dt><dd>${runState(r)}</dd>
+      <dt>Poste et profil</dt><dd>${r.host ? esc(r.host) + " · " + esc(r.profile || "") : "—"}</dd></dl></div>`,
+    `<div class="tile"><div class="k">Lecteurs déclarés</div><div class="main"><span class="v">${c.n || 0}</span><span class="unit">${c.n ? (c.n > 1 ? "outils lisent cet univers" : "outil lit cet univers") : "personne ne lit cet univers"}</span></div>
+      <dl class="kv">${Object.keys(CONS).filter(s => c.by_status[s]).map(s => `<dt>${CONS[s][2][0].toUpperCase() + CONS[s][2].slice(1)}</dt><dd class="${CONS[s][0] === "crit" ? "crit-t" : CONS[s][0] === "warn" ? "warn-t" : ""}">${c.by_status[s]}</dd>`).join("")}</dl></div>`].join("");
+  if (firstLoad) enter($$("#tiles .tile"));
+  $("#nostore").hidden = META.has_price; ["#ewCard", "#countCard"].forEach(id => $(id).hidden = !META.has_price);
+  $("#nostore").textContent = META.in_store && !META.has_price ? `Cet univers n'a pas de champ « price » (champs du store : ${META.store_fields.join(", ")}) : pas d'indice équipondéré ni de compteur. Les séries sont dans l'onglet Données.`
+    : "Cet univers n'est pas encore dans le store : lancer une extraction ou importer l'historique (python -m dl.migrate import-xlsx).";
+  $("#candidates").innerHTML = META.rename_candidates.length ? `<div class="banner warn"><div class="list"><b>Renommages possibles, à confirmer</b>` +
+    META.rename_candidates.map(c => `<div>${esc(c.from)} → ${esc(c.to)} <span class="ink2">· ${esc(c.reason.replace("meme", "même").replace(" a une lettre pres", " à une lettre près"))}</span> <button class="sm" data-from="${esc(c.from)}" data-to="${esc(c.to)}">Lier</button></div>`).join("") + `</div></div>` : "";
+  $$("#candidates button").forEach(b => b.onclick = () => linkRename(b.dataset.from, b.dataset.to, b));
+  MEMBERS = await api("GET", `/universes/${U}/members`); MEMBERS_DIRTY = true;
+  if (segs.tabs.value === "composition") renderMembers();
+  if (segs.tabs.value === "quality") renderFlags();
+}
+
+// -- Composition : construite à l'ouverture de l'onglet ----------------------------
+let LASTMODE = null;
+function renderMembers(pulseT) {
+  MEMBERS_DIRTY = false;
+  const q = $("#filter").value.toUpperCase(), st = segs.fStatus.value;
+  LASTMODE = mode(MEMBERS.filter(m => m.status === "active").map(m => m.last_valid));
+  $("#lastValTh").title = LASTMODE ? `Vide quand la dernière valeur est au ${fmtDayY(LASTMODE)}, comme pour la plupart des actifs` : "";
+  const rows = MEMBERS.filter(m => (!q || `${m.ticker} ${m.description} ${m.name}`.toUpperCase().includes(q)) && (!st || m.status === st));
+  $("#mCount").textContent = `${plural(rows.length, "ticker")}${LASTMODE ? ` · dernière valeur au ${fmtDayY(LASTMODE)} sauf mention` : ""}`;
+  $("#tm tbody").innerHTML = rows.map(m => { const t = esc(m.ticker), out = m.status !== "active"; return `<tr data-t="${t}">
+   <td class="nowrap"><b>${t}</b>${m.note ? ` <span class="muted" title="${esc(m.note)}">✎</span>` : ""}</td>
+   <td class="wrap" style="min-width:220px;max-width:440px">${m.description ? esc(m.description) : `<span class="ink2"${m.name ? ` title="Nom Bloomberg, pas de description saisie"` : ""}>${esc(m.name || "—")}</span>`}</td>
+   <td class="nowrap" data-v="${m.entry || ""}">${m.entry ? fmtDayY(m.entry) : "<span class='muted'>inconnue</span>"}<span class="sub">${esc(srcLabel(m.entry_source))}${m.n_periods > 1 ? ` · ${m.n_periods} périodes` : ""}</span></td>
+   <td class="nowrap" data-v="${m.exit || ""}">${m.exit ? fmtDayY(m.exit) + `<span class="sub">${esc(srcLabel(m.exit_source))}</span>` : ""}</td>
+   <td class="nowrap">${m.successor ? `→ ${esc(m.successor)}` : m.predecessor ? `← ${esc(m.predecessor)}` : ""}</td>
+   <td class="nowrap" data-v="${m.last_valid || ""}">${!m.last_valid ? (out ? "" : tag("crit", "aucune")) : m.last_valid === LASTMODE ? "" : `<span class="${out ? "muted" : "warn-t"}">${fmtDayY(m.last_valid)}</span>`}</td>
+   <td data-v="${m.fetch ? 1 : 0}">${m.fetch || !META.bloomberg ? "" : tag("warn", "coupée")}</td>
+   <td><button class="ghost sm" data-menu="${t}" aria-label="Actions sur ${t}">•••</button></td></tr>`; }).join("")
+   || `<tr><td colspan="8" class="empty">Aucun ticker ne correspond.</td></tr>`;
+  sortable($("#tm"));
+  if (pulseT) pulse($(`#tm tr[data-t="${CSS.escape(pulseT)}"]`));
+}
+function setFetch(t, on) { put(`/universes/${U}/members/${encodeURIComponent(t)}/fetch`, {enabled: on}).then(done(`${t} : extraction Bloomberg ${on ? "réactivée" : "coupée"}`, t)).catch(oops); }
+$("#tm").addEventListener("click", e => { const b = e.target.closest("[data-menu]"); if (!b) return; const t = b.dataset.menu, m = MEMBERS.find(x => x.ticker === t);
+  const items = [{label: "Modifier la description", run: tr => describe(t, tr)}];
+  if (m.status === "active") items.push({label: "Sortir de l'univers…", run: tr => deprecate(t, tr)});
+  else items.push({label: "Réintégrer…", run: tr => reactivate(t, tr)}, {label: "Lier à un successeur…", run: tr => askRename(t, tr)});
+  if (m.successor) items.push({label: `Défaire le lien vers ${m.successor}`, run: () => unlink(t)});
+  if (META.bloomberg) items.push({label: m.fetch ? "Couper l'extraction Bloomberg" : "Réactiver l'extraction Bloomberg", run: () => setFetch(t, !m.fetch)});
+  items.push("-", {label: "Supprimer du registre…", danger: true, run: tr => removeMember(t, tr)});
+  menu(b, items); });
+
+const done = (msg, t) => async () => { toast(msg); await reload(); if (segs.tabs.value === "composition") renderMembers(t); };
+const oops = e => { fail(e); return reload(); };
+const dateField = (label, v) => `<label class="field">${label}<input type="date" name="d" value="${v}" required></label>`;
+function deprecate(t, tr) { modal({title: `Sortir ${t} de l'univers`, lede: "Le ticker reste extrait pour l'historique ; il n'est plus membre à partir de cette date.", trigger: tr,
+  body: dateField("Date de sortie", today()), ok: "Sortir", onOk: f => post(`/universes/${U}/members/${encodeURIComponent(t)}/deprecate`, {date: f.d.value})})
+  .then(r => r && done(`${t} sorti de l'univers`, t)()).catch(oops); }
+function reactivate(t, tr) { modal({title: `Réintégrer ${t}`, trigger: tr, body: dateField("Date de retour", today()), ok: "Réintégrer",
+  onOk: f => post(`/universes/${U}/members/${encodeURIComponent(t)}/reactivate`, {date: f.d.value})}).then(r => r && done(`${t} réintégré`, t)()).catch(oops); }
+function removeMember(t, tr) { modal({title: `Supprimer ${t} du registre`, lede: "Réservé aux fautes de frappe : la ligne disparaît avec son historique d'appartenance. Un vrai sortant se sort de l'univers.",
+  trigger: tr, ok: "Supprimer définitivement", okClass: "danger solid", onOk: () => api("DELETE", `/universes/${U}/members/${encodeURIComponent(t)}?rev=${META.rev}`)})
+  .then(r => r && done(`${t} supprimé`)()).catch(oops); }
+function describe(t, tr) { const m = MEMBERS.find(x => x.ticker === t);
+  modal({title: `Description de ${t}`, lede: m.name ? `Nom Bloomberg : ${esc(m.name)}` : "", trigger: tr,
+    body: `<label class="field">Description (vide pour effacer)<input name="d" value="${esc(m.description || "")}" maxlength="500"></label>`, ok: "Enregistrer",
+    onOk: f => api("PUT", `/universes/${U}/members/${encodeURIComponent(t)}/description`, {description: f.d.value})}).then(r => r && done("Description enregistrée", t)()).catch(oops); }
+function linkRename(a, b, tr) { return post(`/universes/${U}/renames`, {from: a, to: b}).then(done(`${a} → ${b} liés`, a)).catch(oops); }
+function askRename(t, tr) { modal({title: `Successeur de ${t}`, lede: "Même constituant sous un nouveau ticker : les séries seront raccordées.", trigger: tr,
+  body: `<label class="field">Ticker successeur<input name="d" required placeholder="ROP SE"></label>`, ok: "Lier",
+  onOk: f => post(`/universes/${U}/renames`, {from: t, to: f.d.value.trim().toUpperCase()})}).then(r => r && done("Renommage lié", t)()).catch(oops); }
+function unlink(t) { api("DELETE", `/universes/${U}/renames/${encodeURIComponent(t)}?rev=${META.rev}`).then(done("Lien supprimé", t)).catch(oops); }
+
+$("#btnMeta").onclick = e => modal({title: "Identité de l'univers", lede: `Identifiant <b>${esc(U)}</b>, figé.`, wide: true, trigger: e.currentTarget, ok: "Enregistrer",
+  body: `<label class="field">Nom affiché<input name="name" value="${esc(META.name || "")}"></label>
+    <label class="field">Description<textarea name="desc" maxlength="500" style="min-height:60px;font-family:inherit;font-size:12.5px">${esc(META.description || "")}</textarea></label>
+    <div class="field">Étiquettes<div class="checks">${VOCAB.map(l => `<label><input type="checkbox" name="lab" value="${esc(l.id)}"${META.labels.includes(l.id) ? " checked" : ""}>${esc(l.libelle)}</label>`).join("")}</div></div>`,
+  onOk: f => put(`/universes/${U}/meta`, {name: f.name.value, description: f.desc.value, labels: $$("input[name=lab]:checked", f).map(i => i.value)})})
+  .then(async r => { if (!r) return; toast("Identité enregistrée"); await reload(); pulse($(".pagehead")); }).catch(oops);
+$("#btnRefresh").onclick = () => api("POST", `/universes/${U}/refresh_index`, {}).then(() => { toast("Demande déposée : exécutée au prochain passage du loader"); reload(); }).catch(fail);
+$("#btnPreview").onclick = () => api("POST", `/universes/${U}/members?dry_run=1`, {text: $("#addText").value}).then(r =>
+  $("#addInfo").textContent = `${plural(r.tickers.length, "ticker")} : ${r.tickers.join(", ")}` + (r.already_active.length ? ` · déjà actifs : ${r.already_active.join(", ")}` : "")
+   + (r.described ? ` · ${plural(r.described, "description")}` : "") + (r.unknown_exchanges.length ? ` · places inconnues : ${r.unknown_exchanges.join(", ")}` : "")).catch(fail);
+$("#btnAdd").onclick = () => post(`/universes/${U}/members`, {text: $("#addText").value, date: $("#addDate").value || null}).then(async r => {
+  $("#addText").value = ""; $("#addInfo").textContent = ""; toast(`${plural(r.ops.length, "ticker ajouté", "tickers ajoutés")}`); await reload(); renderMembers(); }).catch(oops);
+
+// -- Graphes -------------------------------------------------------------------
+async function charts() {
+  if (!META.has_price) return;
+  const ew = await api("GET", `/universes/${U}/ew_index?layer=${segs.ewLayer.value}&pit=${segs.ewPit.value}`);
+  const unavailable = Boolean(ew.unavailable_reason);
+  ["#ewChart", "#ewLegend", "#ewMethod"].forEach(id => $(id).hidden = unavailable);
+  if (unavailable) { Plotly.purge("ewChart"); $("#ewNote").hidden = false; $("#ewNote").textContent = ew.unavailable_reason; }
+  else {
+    const tr = [{x: ew.dates, y: ew.ew, name: "Équipondéré", color: PLOT.s1}];
+    if (ew.benchmark) tr.push({x: ew.dates, y: ew.benchmark, name: META.benchmark || "Référence", color: PLOT.s2});
+    const LN = {clean: "nettoyée", fx_eur: "en euros", raw: "brute"}, notes = [];
+    if (ew.layer_used !== segs.ewLayer.value) notes.push(`Couche ${LN[segs.ewLayer.value]} vide (taux de change pas encore extraits sur le poste Bloomberg) : indice calculé sur la couche ${LN[ew.layer_used] || ew.layer_used}, en devise locale.`);
+    if (ew.n_members_last && ew.n_priced_last < 0.9 * ew.n_members_last) notes.push(`Seuls ${ew.n_priced_last} des ${ew.n_members_last} membres ont un prix dans la couche ${LN[ew.layer_used] || ew.layer_used} à la dernière date : les titres sans taux de change sont exclus. Choisir « Brute » pour l'univers complet en devise locale.`);
+    $("#ewNote").hidden = !notes.length; $("#ewNote").textContent = notes.join(" ");
+    $("#lgBench").hidden = !ew.benchmark; $("#lgBenchName").textContent = META.benchmark || "Indice de référence";
+    lineChart("ewChart", tr, "base 100");
+  }
+  const c = await api("GET", `/universes/${U}/count_series`);
+  lineChart("countChart", [{x: c.dates, y: c.members, name: "Membres au registre", color: PLOT.s1, step: true, digits: 0},
+                           {x: c.dates, y: c.with_price, name: "Avec un prix", color: PLOT.s2, step: true, digits: 0}], "tickers");
+}
+
+// -- Qualité -------------------------------------------------------------------
+function renderFlags() {
+  const L = {sans_donnees: ["crit", "sans données"], en_retard: ["warn", "en retard"], fige: ["warn", "prix figé"], echec_fetch: ["crit", "échec d'extraction"], absent_reponse: ["warn", "absent de la réponse"]};
+  const rows = MEMBERS.filter(m => m.flags.length);
+  $("#flagCount").textContent = rows.length ? `· ${plural(rows.length, "ticker")}` : "";
+  $("#tflags tbody").innerHTML = rows.map(m => `<tr><td><b>${esc(m.ticker)}</b></td><td>${m.status === "active" ? "actif" : "sorti"}</td><td>${m.flags.map(f => { const [c, l] = L[f] || ["warn", f]; return `<span class="${c}-t">${l}</span>`; }).join(", ")}</td>
+   <td data-v="${m.first_valid || ""}">${m.first_valid ? fmtDayY(m.first_valid) : "—"}</td><td data-v="${m.last_valid || ""}">${m.last_valid ? fmtDayY(m.last_valid) : "—"}</td>
+   <td class="num" data-v="${m.flat_tail}">${m.flat_tail || ""}</td></tr>`).join("") || `<tr><td colspan="6" class="empty">Rien à signaler.</td></tr>`;
+  sortable($("#tflags"));
+}
+async function qualityTab() {
+  $("#tq tbody").innerHTML = skRows(9, 6);
+  const rows = await api("GET", `/universes/${U}/quality?layer=${segs.qLayer.value}`);
+  const end = mode(rows.map(r => r.last_date));
+  $("#qSub").textContent = `· membres actifs, 252 derniers jours${end ? `, données au ${fmtDayY(end)} sauf mention` : ""}`;
+  const FREQ = s => esc(s || "—");
+  $("#tq tbody").innerHTML = rows.map(r => { const miss = r.missing_active, cov = r.coverage_pct;
+    return `<tr><td><b>${esc(r.field)}</b></td><td data-v="${r.first_date}">${fmtDayY(r.first_date)}</td>
+   <td data-v="${r.last_date}">${r.last_date === end ? "" : `<span class="warn-t">${fmtDayY(r.last_date)}</span>`}</td><td>${FREQ(r.frequency)}</td><td>${FREQ(r.update_frequency)}</td>
+   <td class="num" data-v="${r.n_tickers}">${nf(r.n_tickers)}</td>
+   <td class="num nowrap" data-v="${cov}">${r.n_active_with_data} / ${r.n_active}<span class="sub ${cov < 95 ? "warn-t" : ""}">${pctf(cov)}</span></td>
+   <td class="num" data-v="${r.nan_last_pct}"><span class="${r.nan_last_pct >= 5 ? "warn-t" : ""}">${pctf(r.nan_last_pct)}</span></td>
+   <td class="wrap ink2" style="min-width:200px;max-width:420px" title="${esc(miss.join(", "))}">${miss.length ? esc(miss.slice(0, 6).join(", ")) + (miss.length > 6 ? ` <span class="muted">et ${miss.length - 6} autres</span>` : "") : ""}</td></tr>`; }).join("")
+   || `<tr><td colspan="9" class="empty">Aucune donnée dans cette couche.</td></tr>`;
+  sortable($("#tq")); enter($("#tq tbody"));
+  renderFlags();
+}
+
+// -- Historique, lecteurs, passes ----------------------------------------------------
+const OPS = {add: "ajout", reactivate: "réintégration", deprecate: "sortie", remove: "suppression", rename: "renommage", unlink: "lien défait", describe: "description", fetch: "extraction", meta: "identité"};
+async function historyTab() {
+  $("#th tbody").innerHTML = skRows(6, 8);
+  const cs = await api("GET", `/universes/${U}/events`);
+  const pick = (c, ops) => c.ops.filter(o => ops.includes(o.op)).map(o => o.ticker);
+  const cell = (a, cls) => a.length ? `<span class="${cls}">${a.length}</span> <span class="ink2">${esc(a.slice(0, 12).join(", "))}${a.length > 12 ? ` et ${a.length - 12} autres` : ""}</span>` : "";
+  $("#th tbody").innerHTML = cs.map(c => { const other = c.ops.filter(o => !["add", "reactivate", "deprecate"].includes(o.op));
+   return `<tr><td class="nowrap">${fmtDT(c.ts)}</td><td class="num">${c.rev_to}</td><td class="nowrap">${esc(c.source)}<span class="sub">${esc(c.actor)}</span></td>
+   <td class="wrap">${cell(pick(c, ["add", "reactivate"]), "good-t")}</td><td class="wrap">${cell(pick(c, ["deprecate"]), "crit-t")}</td>
+   <td class="wrap ink2">${esc(other.slice(0, 6).map(o => (OPS[o.op] || o.op) + (o.ticker ? " " + o.ticker : o.from ? ` ${o.from} → ${o.to}` : "")).join(", "))}${other.length > 6 ? ` et ${other.length - 6} autres` : ""}</td></tr>`; }).join("")
+   || `<tr><td colspan="6" class="empty">Aucune modification enregistrée.</td></tr>`;
+  enter($("#th tbody"));
+}
+async function consumersTab() {
+  $("#tc tbody").innerHTML = skRows(7, 6);
+  const d = await api("GET", `/universes/${U}/consumers`);
+  $("#consWarn").hidden = !d.warnings.length; $("#consWarn").innerHTML = `<div class="list">${d.warnings.map(w => `<div>${esc(w)}</div>`).join("")}</div>`;
+  $("#tc tbody").innerHTML = d.rows.map(r => { const [cls, lab] = CONS[r.status] || ["warn", r.status || "?"];
+   return `<tr><td class="wrap" style="min-width:220px;max-width:340px"><b>${esc(r.label)}</b><span class="sub">${esc(r.repo || "")}${r.entry ? " · " + esc(r.entry) : ""}</span></td>
+   <td>${esc(r.kind || "")}</td><td data-v="${esc(r.status)}">${cls ? tag(cls, lab) : esc(lab)}</td><td class="wrap" style="max-width:140px">${esc(r.schedule || "")}</td>
+   <td class="wrap" style="max-width:220px;overflow-wrap:anywhere">${esc(r.artefact || "")}${r.via ? `<span class="sub">${esc(r.via)}</span>` : ""}</td>
+   <td class="wrap" style="min-width:150px;max-width:260px">${r.fields.map(f => r.missing_fields.includes(f) ? `<span class="crit-t" title="Absent de la liste de champs de l'univers">${esc(f)}</span>` : esc(f)).join(", ")}</td>
+   <td class="wrap ink2" style="min-width:200px;max-width:420px">${esc(r.notes || "")}</td></tr>`; }).join("") || `<tr><td colspan="7" class="empty">Aucun lecteur déclaré pour cet univers.</td></tr>`;
+  sortable($("#tc")); enter($("#tc tbody"));
+}
+async function runsTab() {
+  $("#tr tbody").innerHTML = skRows(9, 10);
+  const rs = await api("GET", `/universes/${U}/runs`);
+  const start = mode(rs.map(r => (r.date_range || [])[0]));
+  $("#runsSub").textContent = rs.length ? `· ${plural(rs.length, "passe")}${start ? `, historique demandé depuis le ${fmtDayY(start)} sauf mention` : ""}` : "";
+  $("#tr tbody").innerHTML = rs.map(r => { const per = Object.entries(r.per_field || {}).map(([k, v]) => [k, (v.failed || []).length + (v.missing || []).length]).filter(x => x[1]);
+   const tot = per.reduce((a, x) => a + x[1], 0), dr = r.date_range || [];
+   const st = r.status === "partial" ? `<span class="warn-t">partielle</span>` : runState(r);
+   return `<tr><td class="nowrap">${fmtDT(r.started_at)}</td><td>${st}</td><td>${esc(r.profile)}${r.daily ? " · quotidien" : ""}</td><td>${esc(r.host)}</td>
+   <td class="nowrap">${dr[1] ? fmtDayY(dr[1]) : ""}${dr[0] && dr[0] !== start ? `<span class="sub">depuis le ${fmtDayY(dr[0])}</span>` : ""}</td>
+   <td class="num">${nf(r.n_requested)}</td>
+   <td class="num" title="${esc(per.map(([k, n]) => `${k} : ${n}`).join("\n"))}">${tot ? `${nf(tot)} <span class="muted">· ${plural(per.length, "champ")}</span>` : ""}</td>
+   <td class="num">${(r.fx_missing || []).length || ""}</td>
+   <td class="clip crit-t" title="${esc(r.error || "")}">${esc(r.error || "")}</td></tr>`; }).join("") || `<tr><td colspan="9" class="empty">Aucune passe enregistrée.</td></tr>`;
+  enter($("#tr tbody"));
+}
+
+// -- Données -------------------------------------------------------------------
+const descOf = t => { const m = MEMBERS.find(x => x.ticker === t); return m ? m.description || m.name || "" : ""; };
+const COLOR = {};   // la couleur suit le ticker, pas son rang
+function colorOf(t) { if (!(t in COLOR)) COLOR[t] = Object.keys(COLOR).length % CAT.length; return CAT[COLOR[t]]; }
+let FIELDS = null;
+async function dataTab(keepSelection) {
+  if (!FIELDS) FIELDS = await api("GET", `/universes/${U}/fields`);
+  const layer = segs.dLayer.value, fields = FIELDS[layer] || [];
+  if ($("#dField").dataset.layer !== layer) { $("#dField").innerHTML = fields.map(f => `<option>${esc(f)}</option>`).join(""); $("#dField").dataset.layer = layer;
+    if (fields.includes("price")) $("#dField").value = "price"; keepSelection = false; }
+  if (!fields.length) { $("#dInfo").textContent = "Aucune donnée dans cette couche."; Plotly.purge("dChart"); $("#dLegend").innerHTML = ""; $("#dTable thead").innerHTML = $("#dTable tbody").innerHTML = ""; return; }
+  const picked = keepSelection ? [...$("#dTickers").selectedOptions].map(o => o.value) : [];
+  const q = new URLSearchParams({field: $("#dField").value, layer, transform: segs.dTransform.value, tickers: picked.join(",")});
+  if ($("#dStart").value) q.set("start", $("#dStart").value);
+  const d = await api("GET", `/universes/${U}/series?${q}`);
+  $("#dTickers").innerHTML = d.available.map(t => `<option value="${esc(t)}" ${d.tickers.includes(t) ? "selected" : ""}>${esc(t)}${descOf(t) ? " — " + esc(descOf(t)) : ""}</option>`).join("");
+  $("#dLegend").innerHTML = d.tickers.map(t => `<span title="${esc(descOf(t))}"><i style="background:var(--cat-${colorOf(t) && COLOR[t]})"></i>${esc(t)}</span>`).join("");
+  const unit = {level: $("#dField").value, rebase: "base 100", cumret: "cumul en %"}[segs.dTransform.value];
+  lineChart("dChart", d.tickers.map(t => ({x: d.dates, y: d[t], name: t, color: colorOf(t), digits: 3})), unit);
+  $("#dInfo").textContent = `${plural(d.available.length, "série a", "séries ont")} des valeurs pour « ${$("#dField").value} » sur ${plural(MEMBERS.length, "ticker")} au registre.` + (d.available.length > 8 ? ` ${d.tickers.length} affichées : en choisir d'autres dans la liste.` : "");
+  const n = d.dates.length, rows = [...Array(Math.min(15, n)).keys()].map(i => n - 1 - i);
+  $("#dTable thead").innerHTML = `<tr><th>Date</th>${d.tickers.map(t => `<th class="num" title="${esc(descOf(t))}">${esc(t)}</th>`).join("")}</tr>`;
+  $("#dTable tbody").innerHTML = rows.map(i => `<tr><td class="nowrap">${fmtDayY(d.dates[i])}</td>${d.tickers.map(t => `<td class="num">${d[t][i] == null ? "—" : d[t][i].toLocaleString("fr-FR", {maximumFractionDigits: 4})}</td>`).join("")}</tr>`).join("");
+}
+
+// -- Onglets -------------------------------------------------------------------
+const LOADERS = {data: () => dataTab(false), overview: charts, quality: qualityTab, history: historyTab, runs: runsTab, consumers: consumersTab,
+  composition: async () => { if (MEMBERS_DIRTY || !$("#tm tbody tr")) renderMembers(); }};
+function showTab(v) { $$("main section").forEach(s => s.hidden = s.id !== v); const sec = $("#" + v); enter(sec);
+  history.replaceState(null, "", "#" + v); return LOADERS[v]().catch(fail); }
+segs.tabs = seg($("#tabs"), showTab);
+segs.ewLayer = seg($("#ewLayer"), () => charts().catch(fail)); segs.ewPit = seg($("#ewPit"), () => charts().catch(fail));
+segs.dLayer = seg($("#dLayer"), () => dataTab(false).catch(fail)); segs.dTransform = seg($("#dTransform"), () => dataTab(true).catch(fail));
+segs.qLayer = seg($("#qLayer"), () => qualityTab().catch(fail));
+segs.fStatus = seg($("#fStatus"), () => renderMembers());
+$("#dField").onchange = () => dataTab(false).catch(fail);
+$("#dStart").onchange = $("#dTickers").onchange = () => dataTab(true).catch(fail);
+$("#filter").oninput = () => renderMembers();
+reload().then(() => {
+  const want = location.hash.slice(1), tab = LOADERS[want] ? want : META.in_store && !META.has_price ? "data" : "overview";
+  segs.tabs.set(tab); $$("main section").forEach(s => s.hidden = s.id !== tab); return LOADERS[tab]();
+}).catch(fail);
+</script>{% endblock %}

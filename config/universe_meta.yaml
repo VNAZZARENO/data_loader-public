@@ -1,0 +1,15 @@
+# Identité des univers (nom, description, étiquettes), poussée par `python -m dl.migrate meta`.
+# Une valeur déjà saisie au dashboard n'est pas écrasée, sauf --overwrite.
+global_macro: {name: "Global macro", description: "Taux, change, matières premières et indices mondiaux.", labels: [macro, taux, change, indices]}
+global_macro_hist: {name: "Global macro, historique long", description: "Séries du modèle global macro depuis 1999, avec les deuxièmes génériques TY2 et RX2. Extraction unique pour un rejeu.", labels: [macro, taux, change, indices]}
+hotellerie_fr: {name: "Hôtellerie France", description: "Fréquentation hôtelière mensuelle de l'INSEE par zone (taux d'occupation, nuitées, chambres).", labels: [immobilier, macro]}
+igv: {name: "Logiciel US", description: "Actions américaines du logiciel (liste manuelle de 113 titres : Microsoft, Palantir, Salesforce, Oracle...).", labels: [actions]}
+jp: {name: "Japon (JPL Index)", description: "Actions japonaises, composition de JPL Index.", labels: [actions, indices]}
+macro: {name: "Macro", description: "Nowcasts d'inflation, marchés et consensus ECO.", labels: [macro]}
+market_monitor: {name: "Moniteur actions", description: "Univers du moniteur actions de l'outil Macro.", labels: [actions, indices]}
+msci_facteurs: {name: "Facteurs MSCI Europe et Monde", description: "ETF factoriels MSCI Europe (Value, Growth, Momentum, Quality) et World (Value, Size, Momentum, Quality), cours Yahoo du script du reporting hebdo.", labels: [indices, actions]}
+nky: {name: "Nikkei 225", description: "Composition du Nikkei 225.", labels: [actions, indices]}
+spx: {name: "S&P 500", description: "Composition du S&P 500.", labels: [actions, indices]}
+sx5e: {name: "Euro Stoxx 50", description: "Composition de l'Euro Stoxx 50.", labels: [actions, indices]}
+sxxr: {name: "STOXX Europe 600", description: "Composition du STOXX Europe 600, point-in-time.", labels: [actions, indices]}
+demo: {name: "Demo universe", description: "50 fictitious stocks with synthetic prices, price-to-book and EPS (dl.demo_blp).", labels: [actions]}

@@ -1,0 +1,74 @@
+# Compteur de consommation Bloomberg (python -m dl.consumption, page Consommation du dashboard).
+#
+# Unité = un couple (ticker Bloomberg complet, champ). Un couple compte une fois par mois civil (heure de
+# Paris), au premier tirage, quel que soit l'univers ; la profondeur d'historique ne compte pas.
+# Baseline : chaque couple vaut 1. Estimation : chaque couple vaut le coût de son champ ci-dessous.
+#
+# COÛTS = ESTIMATION DE CLAUDE (2026-11-09), à corriger : aucune grille Bloomberg publiée ne les fonde. Ordre de
+# grandeur retenu : prix et volumes de marché 1, données de marché dérivées 2, fondamentaux publiés et analytique
+# crédit 3, consensus et actionnariat 4, short interest et options 5, surface de vol 8, données tierces 10.
+# Clé = mnémonique exacte ou motif fnmatch (* ?) ; une clé exacte prime, puis le premier motif qui correspond.
+default_cost: 1   # champ absent de la grille : coût 1, listé « sans coût » sur la page
+
+costs:
+  # 1 : prix, volumes, référentiel, composition d'indice
+  PX_LAST: 1
+  PX_OPEN: 1
+  PX_HIGH: 1
+  PX_LOW: 1
+  PX_VOLUME: 1
+  CRNCY: 1
+  NAME: 1
+  GICS_*: 1
+  CNTRY_OF_*: 1
+  INDX_MEMBERS: 1
+  # 2 : données de marché dérivées, capital, rendement
+  PX_TO_BOOK_RATIO: 2
+  CUR_MKT_CAP: 2
+  EQY_SH_OUT: 2
+  EQY_FLOAT: 2
+  EQY_DVD_YLD_12M: 2
+  PE_RATIO: 2
+  TRAIL_12M_EPS: 2
+  EQY_FUND_CRNCY: 2
+  DAY_TO_DAY_TOT_RETURN_GROSS_DVDS: 2
+  # 3 : fondamentaux publiés, calendrier, séries ECO, analytique crédit
+  IS_EPS: 3
+  ANNOUNCEMENT_DT: 3
+  ACTUAL_RELEASE: 3
+  ECO_RELEASE_DT: 3
+  OAS_SPREAD_BID: 3
+  YLD_YTW_BID: 3
+  DUR_ADJ_*: 3
+  BID_ASK_SPREAD: 3
+  # 4 : consensus, enquêtes, actionnariat
+  BEST_*: 4
+  BN_SURVEY_*: 4
+  INSIDER_HOLDING_PCT: 4
+  EQY_INST_PCT_SH_OUT: 4
+  # 5 : short interest, volatilité et flux d'options
+  SHORT_INT*: 5
+  SI_PERCENT_OF_FLOAT: 5
+  CALL_IMP_VOL_*: 5
+  PUT_CALL_*: 5
+  VOLUME_TOTAL_CALL: 5
+  EARNINGS_RELATED_IMPLIED_MOVE: 5
+  # 8 : surface de volatilité implicite par moneyness
+  "*_IMPVOL_*%MNY_DF": 8
+  # 10 : données tierces (prêt de titres) et poids historiques d'indice
+  SL_*: 10
+  INDX_MWEIGHT_HIST: 10
+
+# Hypothèses de reconstitution. Le loader ne journalise pas ses couples : ils sont reconstitués depuis les relevés
+# de passe (champs, n_requested), le registre à la rev de la passe et le référentiel. Ce qui suit couvre les
+# appels que les relevés ne détaillent pas ; la page les affiche.
+reconstruction:
+  # Référentiel (BDP) : demandé pour un titre inconnu du référentiel. Le 2026-10-22, REF_FIELDS a été étendu et
+  # chaque univers a redemandé tout son référentiel à sa première passe à partir de cette date.
+  refdata_full_rerequest: ['2026-10-22']
+  # Champs du jour (BDP de universe_overrides.<u>.snapshot_fields) : date de mise en service par univers.
+  # Tout univers qui déclare snapshot_fields doit figurer ici (test).
+  snapshot_since:
+    sxxr: '2026-10-23'
+  # Univers alimentés hors Bloomberg : leurs relevés ne sont pas des appels Bloomberg.
+  excluded_universes: [hotellerie_fr, msci_facteurs]

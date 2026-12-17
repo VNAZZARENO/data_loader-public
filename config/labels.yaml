@@ -1,0 +1,15 @@
+# Étiquettes (thèmes / sujets) des univers du DataLoader : liste fermée.
+# Ajouter une étiquette = ajouter une ligne ici ; le registre refuse toute autre valeur.
+actions: Actions
+indices: Indices
+macro: Macro
+taux: Taux
+credit: Crédit
+change: Change
+volatilite: Volatilité
+immobilier: Immobilier et hôtellerie
+house_funds: Fonds Acme AM
+positions: Positions
+flux: Flux de souscriptions et rachats
+performance: Performance et VL
+esg: ESG

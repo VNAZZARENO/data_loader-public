@@ -1,0 +1,16 @@
+et_xmlfile==2.0.0
+narwhals==2.16.0
+numpy==2.4.2
+openpyxl==3.1.5
+pandas==3.0.0
+pyarrow==23.0.0
+python-dateutil==2.9.0.post0
+PyYAML==6.0.3
+six==1.17.0
+tqdm==4.67.3
+xbbg==0.11.0
+# dashboard (Linux) et tests : pip install -e .[dashboard,dev]
+# blpapi n'est pas sur PyPI : index Bloomberg. Version figée le 2026-12-04 : avec 3.26.9.1, toute requête
+# bdh restait sans réponse sur Bloom_Aym (terminal pourtant connecté, BDH Excel OK) ; 3.24.11 fonctionne.
+--extra-index-url https://blpapi.bloomberg.com/repository/releases/python/simple/
+blpapi==3.24.11

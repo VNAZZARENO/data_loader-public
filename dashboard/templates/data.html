@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+{% block title %}Données et API{% endblock %}
+{% block main %}
+<div class="pagehead"><div class="grow"><h1>Données et API</h1>
+ <p class="lede">Composez une lecture, voyez ce qu'elle rend, copiez le code. Même requête depuis Python, un navigateur ou Excel.</p></div></div>
+
+<div class="grid-ex">
+ <div class="card ex-form"><div class="cardhead"><h2>Requête</h2></div>
+  <label class="field">Univers<select id="exU"></select></label>
+  <div class="field">Champs<div class="chips" id="exF"><span class="muted">…</span></div></div>
+  <label class="field"><span>Tickers <span class="muted" style="font-weight:400">· vide = tous les membres</span></span><input id="exT" placeholder="MC FP, ASML NA, SAP GY"></label>
+  <div class="row" style="margin-bottom:12px"><label class="field grow">Depuis<input type="date" id="exS"></label><label class="field grow">Jusqu'au<input type="date" id="exE"></label></div>
+  <div class="field">Couche<div class="seg" id="exL" data-value="clean"><button data-v="raw">Brute</button><button data-v="fx_eur">En euros</button><button data-v="clean">Nettoyée</button></div></div>
+  <div class="field">Version<div class="seg" id="exV" data-value="latest"><button data-v="latest">Dernière</button><button data-v="pin" id="exPin" title="Fige la version lue : rejeu à l'identique">Figée</button></div></div>
+  <label class="switch" style="margin:4px 0 12px"><input type="checkbox" id="exP"><span class="track"><span class="knob"></span></span>Membres du jour seulement (NaN hors appartenance)</label>
+  <label class="switch" style="margin:0 0 12px"><input type="checkbox" id="exW" checked><span class="track"><span class="knob"></span></span>Attendre la passe du soir si elle n'est pas finie</label>
+  <label class="field"><span>Lecteur <span class="muted" style="font-weight:400">· facultatif, identifie sans authentifier</span></span><select id="exC"><option value="">aucun</option></select></label>
+ </div>
+
+ <div>
+  <div class="card"><div class="cardhead"><h2 class="grow">Code</h2>
+   <div class="seg" id="exLang" data-value="py"><button data-v="py">Python</button><button data-v="http">HTTP</button><button data-v="xl">Excel</button></div></div>
+   <div class="code-wrap"><button class="sm copy" id="copyBtn">Copier</button><pre id="code"></pre></div>
+   <div class="meta" id="exMeta"></div>
+  </div>
+  <div class="card flush"><div class="cardhead"><h2 class="grow">Aperçu <span class="muted" id="prevSub"></span></h2><span class="muted" style="font-size:11.5px">5 dernières dates, 6 tickers au plus</span></div>
+   <div class="scroll"><table class="tbl-first" id="prev"><thead></thead><tbody></tbody></table></div></div>
+ </div>
+</div>
+
+<div class="grid2">
+ <div class="card"><div class="cardhead"><h2 class="grow">Routes de l'API v2</h2><span class="muted" style="font-size:11.5px">tools-portal/DataLoader/api/v2</span></div>
+  <div class="endpoint">
+   <span class="verb">GET</span><span><code>/data</code> <span class="muted">· lecture : univers, champs, tickers, dates, couche, pit, as_of, format</span></span>
+   <span class="verb">GET</span><span><code>/catalog</code> <span class="muted">· univers × champs × couches, fréquence, première et dernière date, couverture</span></span>
+   <span class="verb">GET</span><span><code>/freshness</code> <span class="muted">· état du soir par univers, heure attendue, version prête</span></span>
+   <span class="verb">GET</span><span><code>/membership</code> <span class="muted">· membres d'un univers à une date, avec entrées et sorties</span></span>
+   <span class="verb">GET</span><span><code>/versions</code> <span class="muted">· versions gardées d'un univers (30 jours), pour <code>as_of</code></span></span>
+   <span class="verb">GET</span><span><code>/alerts</code> <span class="muted">· alertes qualité ouvertes, acquittées ou closes</span></span>
+  </div>
+  <details class="method"><summary><b>Ce qui change par rapport à la v1</b> · <code>/universes/{u}/series</code> reste pour les graphes du dashboard</summary>
+   <div class="body"><ul><li>plus de plafond à 8 séries, plusieurs champs par appel, borne <code>end</code> ;</li>
+   <li>appartenance datée côté serveur (<code>pit=true</code>) au lieu d'un masque recalculé par chaque lecteur ;</li>
+   <li><code>X-Data-Version</code> et <code>ETag</code> : un lecteur rejoue exactement ce qu'il a lu, et un 304 évite de retélécharger ;</li>
+   <li>parquet pour les programmes, CSV pour Excel, JSON pour le web.</li></ul></div></details>
+ </div>
+ <div class="card"><div class="cardhead"><h2 class="grow">Migrer un lecteur xlsx</h2></div>
+  <p class="ink2" style="margin:0 0 10px">Avant, le lecteur ouvre le classeur, feuille par feuille :</p>
+  <div class="code-wrap" style="margin-bottom:12px"><pre><span class="cm"># avant : dépend du nom de feuille, de l'ordre des colonnes, et lit pendant l'écriture</span>
+px = pd.read_excel(<span class="st">r"D:\data\MKT_data_sxxr_static.xlsx"</span>, sheet_name=<span class="st">"price"</span>, index_col=0)</pre></div>
+  <p class="ink2" style="margin:0 0 10px">Après, un import change :</p>
+  <div class="code-wrap"><pre><span class="kw">from</span> dl.client <span class="kw">import</span> read
+px = read(<span class="st">"sxxr"</span>, <span class="st">"price"</span>, layer=<span class="st">"raw"</span>, wait_until_ready=<span class="kw">True</span>,
+          consumer=<span class="st">"strategy_a_shadow"</span>)</pre></div>
+ </div>
+</div>
+
+<div class="card flush"><div class="cardhead"><h2 class="grow">Catalogue <span class="muted" id="catN"></span></h2>
+ <input id="catQ" placeholder="Filtrer : univers, champ, description" style="width:280px"></div>
+ <div class="scroll"><table class="tbl-first" id="cat"><thead><tr>
+  <th data-sort>Univers</th><th data-sort>Champ</th><th data-sort>Couche</th><th data-sort>Source</th>
+  <th data-sort>Depuis</th><th data-sort>Dernière date</th><th data-sort>Fréquence</th>
+  <th class="num" data-sort title="Membres actifs avec une valeur sur 30 jours">Couverture</th>
+  <th class="num" data-sort title="Coût Bloomberg du champ (config/field_costs.yaml)">Coût</th>
+  <th data-sort>Description</th><th data-sort title="Lecteurs déclarés de ce champ (consumers.yaml)">Lecteurs</th></tr></thead><tbody></tbody></table></div>
+ <p class="muted" style="font-size:11.5px;padding:8px 16px 12px;margin:0">Recalculé à chaque marqueur prêt d'un univers (<code>runs/&lt;u&gt;/catalog.json</code>).</p></div>
+{% endblock %}
+{% block script %}<script>
+const iso = d => d.toISOString().slice(0, 10);
+const today = new Date();
+$("#exE").value = iso(today);
+$("#exS").value = iso(new Date(today.getTime() - 365 * 864e5));
+let EXCAT = [], CATALL = [], sel = new Set(), PIN = null;
+const defaultField = () => { const fs = EXCAT.filter(r => r.layer === segs.L.value).map(r => r.field);
+  return fs.includes("price") ? "price" : fs[0]; };
+const segs = {L: seg($("#exL"), () => { sel = new Set([defaultField()].filter(Boolean)); drawFields(); update(); }),
+              V: seg($("#exV"), () => update()), lang: seg($("#exLang"), () => render())};
+const P = () => ({u: $("#exU").value, f: [...sel], t: $("#exT").value.split(",").map(s => s.trim()).filter(Boolean),
+  L: segs.L.value, pin: segs.V.value === "pin" && PIN, P: $("#exP").checked, W: $("#exW").checked,
+  C: $("#exC").value, S: $("#exS").value, E: $("#exE").value});
+
+async function loadUniverse() {
+  const u = $("#exU").value;
+  const [cat, cons, vers] = await Promise.all([
+    api("GET", `/v2/catalog?universe=${encodeURIComponent(u)}`),
+    api("GET", `/universes/${encodeURIComponent(u)}/consumers`).catch(() => ({rows: []})),
+    api("GET", `/v2/versions?universe=${encodeURIComponent(u)}`).catch(() => ({versions: []}))]);
+  EXCAT = cat;
+  const layers = new Set(cat.map(r => r.layer));
+  if (!layers.has(segs.L.value) && layers.size) segs.L.set(layers.has("raw") ? "raw" : [...layers][0]);
+  sel = new Set([defaultField()].filter(Boolean));
+  $("#exC").innerHTML = `<option value="">aucun</option>` + (cons.rows || []).map(c => `<option value="${esc(c.id)}">${esc(c.id)}</option>`).join("");
+  PIN = vers.versions?.[0] || null;
+  $("#exPin").textContent = PIN ? `Figée ${PIN}` : "Figée (aucune version)";
+  $("#exPin").disabled = !PIN; if (!PIN) segs.V.set("latest");
+  drawFields(); update();
+}
+function drawFields() {
+  const rows = EXCAT.filter(r => r.layer === segs.L.value);
+  $("#exF").innerHTML = rows.map(r => `<label class="chip ${sel.has(r.field) ? "on" : ""}" data-f="${esc(r.field)}" title="${esc(r.description || "sans description")}">${esc(r.field)} <small>${esc(r.source)}</small></label>`).join("")
+    || `<span class="muted">Pas encore de catalogue pour cet univers : il se remplit à sa prochaine passe.</span>`;
+}
+$("#exF").addEventListener("click", e => { const c = e.target.closest(".chip"); if (!c) return;
+  sel.has(c.dataset.f) ? (sel.size > 1 && sel.delete(c.dataset.f)) : sel.add(c.dataset.f); drawFields(); update(); });
+
+const q = s => `<span class="st">"${esc(s)}"</span>`;
+function render() {
+  const p = P(), lang = segs.lang.value;
+  if (!p.f.length) { $("#code").innerHTML = `<span class="cm"># choisir au moins un champ</span>`; return; }
+  const one = p.f.length === 1;
+  const params = {universe: p.u, fields: p.f.join(","), ...(p.t.length ? {tickers: p.t.join(",")} : {}), start: p.S, end: p.E,
+                  layer: p.L, pit: p.P, as_of: p.pin || "latest"};
+  let code;
+  if (lang === "py") code =
+`<span class="kw">from</span> dl.client <span class="kw">import</span> read
+
+${one ? "px" : "data"} = read(
+    ${q(p.u)}, ${one ? q(p.f[0]) : `[${p.f.map(q).join(", ")}]`},${p.t.length ? `\n    tickers=[${p.t.map(q).join(", ")}],` : ""}
+    start=${q(p.S)}, end=${q(p.E)}, layer=${q(p.L)},
+    pit=<span class="kw">${p.P ? "True" : "False"}</span>,${p.pin ? `\n    as_of=${q(p.pin)},           <span class="cm"># rejeu à l'identique</span>` : ""}${p.W && !p.pin ? `\n    wait_until_ready=<span class="kw">True</span>,       <span class="cm"># attend la passe du soir, 45 min au plus</span>` : ""}${p.C ? `\n    consumer=${q(p.C)},` : ""}
+)
+<span class="cm"># ${one ? "DataFrame dates × tickers ; px.attrs[\"data_version\"]" : "{champ: DataFrame dates × tickers} ; data[champ].attrs[\"data_version\"]"}</span>`;
+  else if (lang === "http") code =
+`curl -sG http://localhost:7016/api/v2/data \\
+${Object.entries(params).map(([k, v]) => `  --data-urlencode <span class="st">"${esc(k)}=${esc(v)}"</span>`).join(" \\\n")} \\
+  --data-urlencode <span class="st">"format=parquet"</span>${p.C ? ` \\\n  -H <span class="st">"X-Consumer: ${esc(p.C)}"</span>` : ""} \\
+  -o ${esc(p.u)}.parquet
+<span class="cm"># en-têtes de réponse : X-Data-Version, X-Ready, ETag (If-None-Match → 304)</span>`;
+  else code =
+`<span class="cm">// Excel : Données > Obtenir des données > Requête vide > Éditeur avancé</span>
+<span class="kw">let</span>
+    Source = Csv.Document(Web.Contents(<span class="st">"http://localhost:7016/api/v2/data"</span>, [Query = [
+        universe = ${q(p.u)}, fields = ${q(p.f.join(","))},${p.t.length ? ` tickers = ${q(p.t.join(","))},` : ""}
+        start = ${q(p.S)}, end = ${q(p.E)}, layer = ${q(p.L)}, pit = ${q(String(p.P))}, as_of = ${q(p.pin || "latest")},
+        shape = ${q(one ? "wide" : "long")}, format = <span class="st">"csv"</span>]]), [Delimiter = <span class="st">";"</span>]),
+    Table = Table.PromoteHeaders(Source)
+<span class="kw">in</span>
+    Table${one ? "" : `\n<span class="cm">// plusieurs champs : une ligne par date, ticker et champ</span>`}`;
+  $("#code").innerHTML = code;
+}
+
+let pv = 0;
+async function preview() {
+  const p = P(), n = ++pv; if (!p.f.length) return;
+  $("#prevSub").textContent = `· ${p.f[0]}, couche ${p.L}`;
+  const start = new Date(new Date(p.E).getTime() - 15 * 864e5);
+  const qs = new URLSearchParams({universe: p.u, fields: p.f[0], layer: p.L, pit: p.P, as_of: p.pin || "latest", format: "json",
+    shape: "wide", start: iso(start), end: p.E, ...(p.t.length ? {tickers: p.t.join(",")} : {})});
+  const r = await fetch(`${BASE}/api/v2/data?${qs}`, {headers: {"X-Consumer": "dashboard_apercu"}});
+  const body = await r.json().catch(() => ({})); if (n !== pv) return;
+  if (!r.ok) { $("#prev thead").innerHTML = ""; $("#prev tbody").innerHTML = `<tr><td class="empty">${esc(body.message || "HTTP " + r.status)}</td></tr>`; $("#exMeta").innerHTML = ""; return; }
+  const s = body.fields[p.f[0]], cols = Object.keys(s.series).slice(0, 6), m = s.dates.length, from = Math.max(0, m - 5);
+  const ready = r.headers.get("X-Ready") === "true";
+  $("#exMeta").innerHTML = `<span>Version servie <b>${esc(r.headers.get("X-Data-Version"))}</b></span><span>Donnée du jour <b class="${ready ? "good-t" : "warn-t"}">${ready ? "oui" : "non"}</b></span><span>Tickers dans la réponse <b>${nf(Object.keys(s.series).length)}</b></span>`;
+  $("#prev thead").innerHTML = `<tr><th>Date</th>${cols.map(c => `<th class="num">${esc(c)}</th>`).join("")}</tr>`;
+  $("#prev tbody").innerHTML = m ? s.dates.slice(from).map((d, i) => `<tr><td>${fmtDay(d)}</td>${cols.map(c => { const v = s.series[c][from + i];
+      return `<td class="num">${v == null ? `<span class="muted">—</span>` : nf(v, Math.abs(v) >= 1000 ? 0 : 2)}</td>`; }).join("")}</tr>`).join("")
+    : `<tr><td class="empty">Aucune valeur sur les 15 jours qui précèdent ${fmtDay(p.E)}.</td></tr>`;
+}
+let deb;
+const update = () => { render(); clearTimeout(deb); deb = setTimeout(() => preview().catch(fail), 300); };
+["#exT", "#exS", "#exE", "#exP"].forEach(id => $(id).addEventListener("input", update));
+["#exW", "#exC"].forEach(id => $(id).addEventListener("input", render));
+$("#exU").addEventListener("change", () => { $("#exT").value = ""; loadUniverse().catch(fail); });
+$("#copyBtn").onclick = () => { navigator.clipboard?.writeText($("#code").innerText).then(() => toast("Code copié")); };
+
+function drawCat() {
+  const f = $("#catQ").value.trim().toLowerCase();
+  const rows = CATALL.filter(r => !f || [r.universe, r.field, r.description || ""].some(x => x.toLowerCase().includes(f)));
+  $("#catN").textContent = `· ${plural(rows.length, "ligne")}`;
+  $("#cat tbody").innerHTML = rows.map(r => `<tr><td class="mono" style="font-size:12px">${esc(r.universe)}</td><td><b>${esc(r.field)}</b></td><td>${esc(r.layer)}</td>
+    <td class="mono" style="font-size:11.5px;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(r.source)}">${esc(r.source)}</td><td class="nowrap" data-v="${esc(r.first || "")}">${fmtDayY(r.first)}</td><td class="nowrap" data-v="${esc(r.last || "")}">${fmtDayY(r.last)}</td>
+    <td>${esc(r.frequency || "—")}</td><td class="num" data-v="${r.coverage ?? -1}">${r.coverage == null ? "—" : pctf(100 * r.coverage, 0)}</td>
+    <td class="num" data-v="${r.cost ?? -1}">${r.cost ?? "—"}</td>
+    <td style="max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(r.description || "")}">${r.description ? esc(r.description) : `<span class="muted">sans description</span>`}</td>
+    <td class="wrap" style="max-width:240px;font-size:12px">${r.readers.length ? esc(r.readers.join(", ")) : `<span class="muted">aucun</span>`}</td></tr>`).join("")
+    || `<tr><td colspan="11" class="empty">${CATALL.length ? "Aucune ligne pour ce filtre." : "Catalogue vide : il se remplit au premier marqueur prêt de chaque univers."}</td></tr>`;
+}
+$("#catQ").addEventListener("input", drawCat);
+sortable($("#cat"));
+
+Promise.all([api("GET", "/universes"), api("GET", "/v2/catalog")]).then(([us, cat]) => {
+  CATALL = cat; drawCat();
+  const withCat = new Set(cat.map(r => r.universe));
+  const list = us.filter(u => u.in_store || withCat.has(u.universe));
+  $("#exU").innerHTML = list.map(u => `<option value="${esc(u.universe)}">${esc(u.universe)} · ${esc(u.name)}</option>`).join("");
+  if (list.some(u => u.universe === "sxxr")) $("#exU").value = "sxxr";
+  return loadUniverse();
+}).catch(fail);
+</script>{% endblock %}

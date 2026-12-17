@@ -1,0 +1,276 @@
+parameters:
+  start_date: '2013-01-01'
+  # end_date: omit or set to null to use today's date
+  period: D
+paths:
+  source_xlsx: '{share_root}/MKT_data.xlsx'
+  output_xlsx: '{share_root}/MKT_data_{universe}_static.xlsx'
+  # Racine du partage : registre d'univers, file de requetes, manifestes et store parquet
+  # vivent sous <share_root>/univers/. La variable d'env DL_SHARE_ROOT prime.
+  share_root: D:\data
+  share_root_posix: /data/shared
+# Store parquet (univers/store/<u>/layer=<raw|fx_eur|clean>/field=<alias>/<annee>.parquet).
+#   enabled          : ecrit le store EN PLUS du xlsx (phase de parite).
+#   xlsx_from_store  : le xlsx devient un export du store ; --daily ne relit plus le classeur.
+#                      A n'activer qu'apres import-xlsx + controle de parite.
+store:
+  enabled: true
+  xlsx_from_store: false
+  # Champs monetaires convertis dans la couche fx_eur (les autres passent tels quels en clean).
+  currency_fields: [price, open, high, low, EPS, best_eps, best_sales]
+bloomberg:
+  batch_size: 250
+  ticker_suffix: ' Equity'
+  # BDH options matching Excel formula: CDR=5D ensures every business day
+  # is returned, with forward-fill for sparse fields like IS_EPS
+  bdh_options:
+    Calendar: '5D'
+    Days: N
+    Fill: P
+# Champs par defaut : univers sans liste de champs propre (universe_overrides.<u>.fields)
+# et sans --agents. Regle d'exploitation : UN UNIVERS = UNE LISTE DE CHAMPS = UNE PASSE
+# PAR SOIR ; la liste d'un univers se declare dans universe_overrides.<u>.fields, pas
+# dans un profil d'agent.
+fields:
+  price: PX_LAST
+  Pxtobook: PX_TO_BOOK_RATIO
+  EPS: IS_EPS
+
+# Feuille benchmark du classeur par défaut MKT_data_<u>_static.xlsx : schéma fixe, quelle que
+# soit la liste de champs de l'univers (des lecteurs aval figent les colonnes et refusent toute
+# différence : une colonne ajoutée les arrêterait). Les autres
+# champs de l'indice ne vont que dans le store. Surcharge possible dans universe_overrides.<u>.
+xlsx_benchmark_fields: [price, Pxtobook, EPS]
+
+# Profils de champs (--agents <nom>) : extractions PONCTUELLES de recherche et profil
+# par defaut des univers crees dans le dashboard (fields_profile). Aucune passe
+# planifiee n'en depend : les champs collectes chaque soir sont ceux de l'univers.
+agents:
+  default:
+    fields:
+      price: PX_LAST
+      Pxtobook: PX_TO_BOOK_RATIO
+      EPS: IS_EPS
+  # Profil "conviction" : revisions de consensus, PEAD, shareholder yield. Sortie dans
+  # MKT_data_{universe}_static_conviction.xlsx (fichier PROPRE — n'ecrase jamais le _static
+  # principal). Ne sert qu'aux extractions a la demande.
+  # NOTE terminal : valider BEST_* via --dry-run/--test avant la premiere
+  # extraction complete (periode fiscale par defaut de BEST_EPS/BEST_SALES =
+  # 1BF ; ce loader a champs plats ne passe pas BEST_FPERIOD_OVERRIDE).
+  # ANNOUNCEMENT_DT en BDH quotidien = date du dernier resultat annonce
+  # connu ce jour-la -> masques point-in-time exacts.
+  conviction:
+    fields:
+      price: PX_LAST
+      best_eps: BEST_EPS
+      best_sales: BEST_SALES
+      announcement_dt: ANNOUNCEMENT_DT
+      shares_out: EQY_SH_OUT
+      insider_pct: INSIDER_HOLDING_PCT
+      short_int: SHORT_INT
+      si_pct_float: SI_PERCENT_OF_FLOAT
+      div_yield: EQY_DVD_YLD_12M
+  squeeze:
+    fields:
+      price: PX_LAST
+      open: PX_OPEN
+      high: PX_HIGH
+      low: PX_LOW
+      volume: PX_VOLUME
+      short_int: SHORT_INT
+      si_pct_float: SI_PERCENT_OF_FLOAT
+      short_ratio: SHORT_INT_RATIO
+      sl_fee: SL_AVG_1M_FEE
+      sl_utilization: SL_UTILIZATION
+      sl_on_loan: SL_ON_LOAN_QTY
+      sl_lendable: SL_LENDABLE_QTY
+      float_shares: EQY_FLOAT
+      shares_out: EQY_SH_OUT
+      inst_pct: EQY_INST_PCT_SH_OUT
+      insider_pct: INSIDER_HOLDING_PCT
+
+# Dynamic ticker resolution for the option_* universes (--mode bt|screening).
+# Tickers come from the PortfolioService API over https, because the loader
+# runs on the Bloomberg terminal machine and not the dev box.
+option_modes:
+  fund: FUND_A
+  api_base_url: http://localhost:5002
+  # Earliest position date to scan. null -> every date the API has (back to 2021).
+  # 2024-12-31 = start of the fund's quant era, which is the period the backtests
+  # actually cover: it yields 261 tickers instead of 384 for identical coverage of
+  # the names the FUND_A overlay study was missing (33/33 either way).
+  # After changing this, rerun with --refresh-universe: the cached CSV wins otherwise.
+  bt_since: '2024-12-31'
+  # Screening only needs current IV, not the full history.
+  screening_months: 12
+  # Each mode writes its OWN file: a screening run must never overwrite the
+  # long history the backtests depend on.
+  output_universe:
+    bt: option_europe_bt
+    screening: option_screening
+
+universes:
+  default: demo
+  available:
+    - demo
+    - sxxr
+    - nky
+    - spx
+    - sx5e
+    - jp
+    - global_macro
+    - igv
+    - market_monitor
+universe_overrides:
+  # Demo universe: 50 fictitious stocks served by dl.demo_blp (`bloomberg_loader.py --demo`).
+  demo:
+    start_date: '2022-01-03'
+    fields:
+      price: PX_LAST
+      Pxtobook: PX_TO_BOOK_RATIO
+      EPS: IS_EPS
+  # sxxr (STOXX 600) : liste de champs de l'univers, collectee en entier par la passe
+  # du soir (`--universe sxxr --daily`, sans --agents) dans le store unique
+  # univers/store/sxxr et le classeur MKT_data_sxxr_static.xlsx. Un champ ajoute a la
+  # liste est rattrape depuis sa derniere date connue (filigranes du store). div_yield est absent des
+  # titres sans dividende : declare sparse pour ne pas rendre chaque run "partial".
+  sxxr:
+    # v2 : heure a laquelle sxxr est attendu pret (signal ready.json) ; sans elle, l'heure est apprise des
+    # 20 dernieres passes (mediane + 15 min), et inconnue tant qu'il y en a moins de 5.
+    ready_by: "18:40"
+    fields: &sxxr_fields
+      price: PX_LAST
+      Pxtobook: PX_TO_BOOK_RATIO
+      EPS: IS_EPS
+      shares_out: EQY_SH_OUT
+      div_yield: EQY_DVD_YLD_12M
+      announcement_dt: ANNOUNCEMENT_DT
+    sparse_fields: [div_yield]
+    # Valeurs du jour en BDP, sans historique (store : _snapshot.parquet ; lecteur : GetCarto, fiche titre
+    # de Carto). PE_RATIO et BEST_PE_RATIO calcules par Bloomberg dans la bonne devise ; CUR_MKT_CAP en
+    # millions de la devise de cotation ; TRAIL_12M_EPS et EQY_FUND_CRNCY en devise de publication.
+    snapshot_fields:
+      pe_ratio: PE_RATIO
+      best_pe_ratio: BEST_PE_RATIO
+      cur_mkt_cap: CUR_MKT_CAP
+      trail_12m_eps: TRAIL_12M_EPS
+      fund_currency: EQY_FUND_CRNCY
+  # sxxr_hist : anciens membres du STOXX 600 (2026-12-04). Tenu par le registre (derived_from.how =
+  # sortants de sxxr) : un sortant de sxxr y passe a l'application de la composition, et n'est plus
+  # extrait par sxxr. Memes champs, sans instantane ni classeur ; passe hebdomadaire
+  # `--universe sxxr_hist --daily` sur le poste Bloomberg, hors de la passe du soir.
+  sxxr_hist:
+    ready_schedule: weekly
+    fields: *sxxr_fields
+    sparse_fields: [div_yield]
+    store_only: true
+  global_macro:
+    ticker_suffix: ''
+    fx_layer: false   # actifs heterogenes : pas de couche fx_eur
+    fields:
+      price: PX_LAST
+  # Historique long du global macro (2026-11-10) : séries actives du catalogue mkt_macro plus les deuxièmes
+  # génériques TY2 et RX2, depuis 1999, pour le rejeu d'un modèle macro sur 2000-2012. EXTRACTION UNIQUE :
+  # couper l'extraction de l'univers au registre après le tirage. global_macro n'est pas touché : un ticker
+  # ajouté casserait le catalogue fail-fast de ses lecteurs.
+  global_macro_hist:
+    ready_schedule: manual
+    ticker_suffix: ''
+    fx_layer: false
+    stale_tail: false
+    start_date: '1999-01-01'
+    ew_index:
+      enabled: false
+      reason: "Indice equal-weight indisponible : cet univers melange taux, change, matieres premieres, credit et indices."
+    fields:
+      price: PX_LAST
+  # Facteurs MSCI Europe et Monde : cours Yahoo exportés par le script du reporting hebdo
+  # (QR/weekly_report/MSCI_Facteurs/msci_facteurs.py), ingérés par dl/sources/msci_facteurs.py
+  # (config/msci_facteurs.yaml), hors Bloomberg. Le registre porte fetch_enabled: false. Devises de cotation
+  # Yahoo, sans couche fx. Les champs ci-dessous doivent rester égaux à msci_facteurs.CHAMPS (test).
+  # French hotel occupancy: INSEE BDM series (dl/sources/insee_bdm.py, config/insee_bdm.yaml), outside
+  # Bloomberg. The registry carries fetch_enabled: false, so the Bloomberg loader never collects it.
+  # The fields below must match config/insee_bdm.yaml (test).
+  hotellerie_fr:
+    ticker_suffix: ''
+    fx_layer: false
+    stale_tail: false
+    ew_index:
+      enabled: false
+      reason: "Indice equal-weight sans objet : séries de fréquentation hôtelière par zone (taux, nuitées), pas des prix."
+    fields:
+      taux_occupation: INSEE_BDM
+      nuitees: INSEE_BDM
+      nuitees_non_residents: INSEE_BDM
+      chambres_offertes: INSEE_BDM
+      chambres_occupees: INSEE_BDM
+      nuitees_4_5_etoiles: INSEE_BDM
+      nuitees_independants: INSEE_BDM
+      nuitees_chaine: INSEE_BDM
+  msci_facteurs:
+    ticker_suffix: ''
+    fx_layer: false
+    stale_tail: false
+    ew_index:
+      enabled: false
+      reason: "Indice equal-weight sans objet : ETF factoriels de deux régions, en devises différentes (EUR, GBp, USD)."
+    fields:
+      price: YAHOO
+  # Univers unique du projet Macro (tools-portal/Macro) : marches (swaps d'inflation, energie,
+  # matieres agricoles, change, breakevens) et series ECO avec leur consensus. global_macro reste
+  # un univers independant ; les quelques tickers communs sont extraits deux fois, a dessein.
+  # Les champs ECO sont demandes pour tous les membres mais n'existent que sur les tickers ECO :
+  # sparse_fields evite qu'ils rendent chaque run "partial". Les series mensuelles restent plates
+  # entre deux publications : stale_tail: false empeche la couche clean de les masquer.
+  # A valider sur le terminal (FLDS) au premier run : champs ECO et datation des observations BDH.
+  macro:
+    ticker_suffix: ''
+    fx_layer: false
+    stale_tail: false
+    ew_index:
+      enabled: false
+      reason: "Indice equal-weight indisponible : cet univers melange swaps d'inflation, matieres premieres, change et series economiques mensuelles."
+    fields:
+      price: PX_LAST
+      actual_release: ACTUAL_RELEASE
+      survey_median: BN_SURVEY_MEDIAN
+      survey_high: BN_SURVEY_HIGH
+      survey_low: BN_SURVEY_LOW
+      survey_n: BN_SURVEY_NUMBER_OBSERVATIONS
+      release_dt: ECO_RELEASE_DT
+    sparse_fields: [actual_release, survey_median, survey_high, survey_low, survey_n, release_dt]
+  # Moniteur actions de tools-portal/Macro (2026-10-16) : indices (niveau, valorisation, capitalisation,
+  # volatilité implicite 30 jours à la monnaie) et séries de zone (surprises Citi, PMI composites, taux 10 ans,
+  # CDS IG, sentiment US, change pour convertir les capitalisations). Champs d'indice creux : absents des
+  # séries de zone sans rendre le run partial. Lecteur : voir config/consumers.yaml (portal_macro_monitor).
+  market_monitor:
+    ticker_suffix: ''
+    fx_layer: false
+    stale_tail: false
+    ew_index:
+      enabled: false
+      reason: "Indice equal-weight indisponible : cet univers melange indices actions, series economiques, taux, spreads et change."
+    fields:
+      price: PX_LAST
+      best_pe: BEST_PE_RATIO
+      pb: PX_TO_BOOK_RATIO
+      best_eps: BEST_EPS
+      mcap: CUR_MKT_CAP
+      ivol: '30DAY_IMPVOL_100.0%MNY_DF'
+    sparse_fields: [best_pe, pb, best_eps, mcap, ivol]
+index_members:
+  # index_override:
+  #   sxxr: SXXP Index   # price-return twin; identical members to SXXR
+  # Listes manuelles : leur benchmark sert aux series de rendement, PAS a la composition.
+  manual_universes: []
+  exchange_code_map:
+    SW: SE   # SIX Swiss Exchange -> project convention (e.g. ROP SW -> ROP SE)
+    SM: SQ   # Bolsa de Madrid    -> project convention (e.g. SAN SM -> SAN SQ)
+
+benchmarks:
+  demo: DEMO Index
+  jp: JPL Index
+  sxxr: SXXR Index
+  nky: NKY Index
+  spx: SPX Index
+  sx5e: SX5E Index

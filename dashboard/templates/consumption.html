@@ -1,0 +1,109 @@
+{% extends "base.html" %}{% block title %}Consommation{% endblock %}
+{% block head %}<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>{% endblock %}
+{% block main %}
+<div class="pagehead"><div class="grow"><h1>Consommation Bloomberg</h1>
+<p class="lede">Couples (ticker, champ) tirés chaque mois, reconstitués depuis les relevés de passe et le registre : le loader ne journalise pas ses couples.</p>
+<details class="method"><summary><b>Comment on compte</b> · un couple compte une fois par mois, à son premier tirage</summary><div class="body">
+ Un couple compte quel que soit l'univers qui le tire ; le reprendre chaque soir ne compte plus, la profondeur d'historique non plus.<br>
+ <b>Baseline</b> : chaque couple vaut 1. <b>Estimation</b> : chaque couple vaut le coût de son champ, selon une grille estimée à corriger (<code>config/field_costs.yaml</code>).</div></details></div></div>
+<div id="alerts"></div>
+<div class="tiles" id="tiles"></div>
+<div class="card"><div class="cardhead"><h2>Mois par mois</h2></div>
+  <div class="legend"><span><i class="bar" style="background:var(--s1)"></i>Baseline, 1 par couple</span><span><i class="bar" style="background:var(--s2)"></i>Estimation, coût du champ</span></div>
+  <div id="chart" class="chart short"></div>
+  <div class="scroll"><table id="tm"><thead><tr><th>Mois</th><th class="num">Passes</th><th class="num">Baseline</th><th class="num">Estimation</th>
+  <th class="num" title="Estimation divisée par la baseline">Coût moyen d'un couple</th><th class="num" id="thBTD">Baseline à date</th><th class="num" id="thETD">Estimation à date</th></tr></thead><tbody></tbody></table></div>
+</div>
+<div class="row" style="align-items:center"><h2>Détail du mois</h2><div class="seg" id="month"></div></div>
+<div class="card flush"><div class="cardhead"><h2>Par composante</h2></div><div class="scroll"><table id="tc" class="tbl-first"><thead><tr><th>Composante</th><th class="num">Couples</th><th class="num">Estimation</th><th class="num">Part de l'estimation</th></tr></thead><tbody></tbody></table></div></div>
+<div class="card flush"><div class="cardhead"><h2>Par univers</h2></div>
+  <div class="scroll"><table id="tu" class="tbl-first"><thead><tr><th data-sort>Univers</th><th class="num" data-sort>Couples tirés</th>
+  <th class="num" data-sort title="Un couple tiré par plusieurs univers est compté une fois, sur le premier univers qui l'a tiré dans le mois. Ici : couples de l'univers déjà comptés ailleurs.">Déjà comptés ailleurs</th>
+  <th class="num" data-sort>Estimation</th><th class="num" data-sort>Part de l'estimation</th></tr></thead><tbody></tbody></table></div></div>
+<div class="card flush"><div class="cardhead"><h2>Par champ</h2></div><div class="scroll"><table id="tf" class="tbl-first"><thead><tr><th data-sort>Champ</th><th class="num" data-sort title="Coût unitaire du champ dans la grille">Coût</th><th class="num" data-sort>Couples</th><th class="num" data-sort>Estimation</th><th class="num" data-sort>Part de l'estimation</th></tr></thead><tbody></tbody></table></div></div>
+<div class="card"><details class="method" id="hyp" style="margin:0"><summary><b>Reconstitution</b> · <span id="hypSum">…</span></summary><div class="body" id="hypBody"></div></details></div>
+{% endblock %}
+{% block script %}<script>
+const share = (a, b) => !b ? "—" : a && 100 * a / b < 0.1 ? "< 0,1 %" : pctf(100 * a / b);
+const cap = s => s[0].toUpperCase() + s.slice(1);
+const mShort = m => new Date(m + "-15T12:00:00").toLocaleDateString("fr-FR", {month: "short", year: "numeric"});
+const deltaTag = (cur, prev, label) => { if (!prev) return ""; const d = 100 * (cur - prev) / prev;
+  return `<span class="tag ${d > 0 ? "crit" : "good"}" title="Comparé à ${nf(prev)} ${label}">${d > 0 ? "+" : ""}${nf(d)} %</span>`; };
+let REP;
+$("#tiles").innerHTML = skTiles(3);
+$("#tm tbody").innerHTML = skRows(7, 3);
+["#tc", "#tu", "#tf"].forEach((id, i) => $(id + " tbody").innerHTML = skRows($$(id + " th").length, [5, 4, 10][i]));
+
+function tiles(rep) {
+  const ms = rep.months, i = ms.findIndex(m => m.current), cur = ms[i], prev = ms[i - 1];
+  if (!cur) { $("#tiles").innerHTML = ""; return; }
+  const day = cur.to_date.day, pm = prev ? monthName(prev.month).split(" ")[0] : "", pTd = prev ? prev.to_date : null;
+  const at = `au ${day} ${pm}`;
+  $("#tiles").innerHTML = [
+    `<div class="tile"><div class="k">Baseline · ${monthName(cur.month)}, au ${day}</div><div class="main"><span class="v">${nf(cur.baseline)}</span><span class="unit">couples</span>${pTd ? deltaTag(cur.baseline, pTd.baseline, at) : ""}</div>
+      <dl class="kv">${prev ? `<dt>Au ${day} ${pm}</dt><dd>${nf(pTd.baseline)}</dd><dt>${cap(pm)} complet</dt><dd>${nf(prev.baseline)}</dd>` : "<dt>Pas de mois précédent</dt><dd></dd>"}</dl></div>`,
+    `<div class="tile"><div class="k">Estimation · ${monthName(cur.month)}, au ${day}</div><div class="main"><span class="v">${nf(cur.estimate)}</span><span class="unit">unités</span>${pTd ? deltaTag(cur.estimate, pTd.estimate, at) : ""}</div>
+      <dl class="kv">${prev ? `<dt>Au ${day} ${pm}</dt><dd>${nf(pTd.estimate)}</dd><dt>${cap(pm)} complet</dt><dd>${nf(prev.estimate)}</dd>` : ""}
+      <dt>Coût moyen d'un couple</dt><dd>${cur.ratio == null ? "—" : nf(cur.ratio, 2)}</dd></dl></div>`,
+    `<div class="tile"><div class="k">Passes · ${monthName(cur.month)}</div><div class="main"><span class="v">${cur.n_runs}</span><span class="unit">${cur.n_runs > 1 ? "passes relevées" : "passe relevée"}</span></div>
+      <dl class="kv">${prev ? `<dt>${cap(pm)} complet</dt><dd>${prev.n_runs}</dd>` : ""}<dt>Relevés disponibles depuis le</dt><dd>${fmtDayY(rep.coverage_start)}</dd></dl></div>`].join("");
+  enter($$("#tiles .tile"));
+}
+function chart(rep) {
+  const ms = rep.months.filter(m => m.covered || m.baseline);
+  const x = ms.map(m => mShort(m.month) + (m.current ? " (en cours)" : ""));
+  const bar = (key, name, color) => ({type: "bar", name, x, y: ms.map(m => m[key]), marker: {color, line: {color: PLOT.surface, width: 2}}, hovertemplate: `%{y:,.0f}<extra>${name}</extra>`});
+  Plotly.newPlot("chart", [bar("baseline", "Baseline", PLOT.s1), bar("estimate", "Estimation", PLOT.s2)], {
+    ...plotBase(), barmode: "group", bargap: 0.6, bargroupgap: 0.1,
+    margin: {l: 64, r: 16, t: 8, b: 40}, showlegend: false, hovermode: "x unified",
+    xaxis: {type: "category", linecolor: PLOT.axis, tickcolor: PLOT.axis},
+    yaxis: {gridcolor: PLOT.grid, zeroline: false, rangemode: "tozero", title: {text: "unités", font: {size: 11, color: PLOT.muted}}}},
+    {displayModeBar: false, responsive: true});
+  const cur = rep.months.find(m => m.current), day = cur ? cur.to_date.day : null;
+  if (day) { $("#thBTD").textContent = `Baseline au ${day}`; $("#thETD").textContent = `Estimation au ${day}`;
+    $("#thBTD").title = $("#thETD").title = `Cumul du 1er au ${day} de chaque mois, pour comparer au mois en cours`; }
+  $("#tm tbody").innerHTML = ms.slice().reverse().map(m => `<tr><td>${cap(monthName(m.month))}${m.current ? ' <span class="muted">· en cours</span>' : ""}</td>
+    <td class="num">${m.n_runs}</td><td class="num">${nf(m.baseline)}</td><td class="num">${nf(m.estimate)}</td>
+    <td class="num">${m.ratio == null ? "—" : nf(m.ratio, 2)}</td><td class="num">${nf(m.to_date.baseline)}</td><td class="num">${nf(m.to_date.estimate)}</td></tr>`).join("");
+  enter($("#tm tbody"));
+}
+function detail(month) {
+  const m = REP.months.find(x => x.month === month);
+  $("#tc tbody").innerHTML = m.by_component.map(c => `<tr><td>${esc(c.label.replace(/, estimé\)$/, ")"))}${c.estimated ? ` <span class="muted" title="Volume estimé, pas relevé">· estimé</span>` : ""}</td>
+    <td class="num">${nf(c.tuples)}</td><td class="num">${nf(c.estimate)}</td><td class="num">${share(c.estimate, m.estimate)}</td></tr>`).join("");
+  $("#tu tbody").innerHTML = m.by_universe.map(u => `<tr><td><a href="${UI}/u/${encodeURIComponent(u.universe)}">${esc(u.universe)}</a></td>
+    <td class="num" data-v="${u.tuples}">${nf(u.tuples)}</td><td class="num" data-v="${u.shared}">${u.shared ? nf(u.shared) : ""}</td><td class="num" data-v="${u.estimate}">${nf(u.estimate)}</td>
+    <td class="num" data-v="${u.estimate}">${share(u.estimate, m.estimate)}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">Aucune passe ce mois.</td></tr>`;
+  $("#tf tbody").innerHTML = m.by_field.map(f => `<tr><td>${esc(f.field)}${f.priced ? "" : ` ${tag("warn", "hors grille", "Champ absent de config/field_costs.yaml : compté au coût par défaut")}`}</td>
+    <td class="num" data-v="${f.cost}">${nf(f.cost, Number.isInteger(f.cost) ? 0 : 1)}</td><td class="num" data-v="${f.tuples}">${nf(f.tuples)}</td><td class="num" data-v="${f.estimate}">${nf(f.estimate)}</td>
+    <td class="num" data-v="${f.estimate}">${share(f.estimate, m.estimate)}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">Aucun couple.</td></tr>`;
+  enter([$("#tc tbody"), $("#tu tbody"), $("#tf tbody")]);
+}
+function hypotheses(rep) {
+  const h = rep.hypotheses, r = h.reconstruction || {};
+  const snap = Object.entries(r.snapshot_since || {}).map(([u, d]) => `${esc(u)} depuis le ${fmtDayY(d)}`).join(", ") || "aucun";
+  $("#hypSum").textContent = `${plural(rep.n_manifests, "relevé lu", "relevés lus")}, ${rep.unreadable} illisible${rep.unreadable > 1 ? "s" : ""}, ${rep.n_mismatches ? plural(rep.n_mismatches, "écart") : "aucun écart"} avec les relevés`;
+  $("#hypBody").innerHTML = `<ul>
+    <li><b>Champs historiques</b> : champs du relevé × tickers du registre à la révision de la passe, plus l'indice de référence.</li>
+    <li><b>Référentiel</b>, estimé : 8 champs pour chaque titre entré depuis la passe précédente ; tout l'univers à sa première passe s'il est créé pendant la période couverte, et à la première passe après ${esc((r.refdata_full_rerequest || []).map(fmtDayY).join(", ") || "—")} (nouvelle demande complète).</li>
+    <li><b>Champs du jour</b>, estimé : champs instantanés de l'univers à chaque passe, ${snap}.</li>
+    <li><b>Change</b>, estimé : PX_LAST des EURxxx Curncy des devises des titres, pour les univers convertis en euros.</li>
+    <li><b>Univers hors Bloomberg écartés</b> : ${esc((r.excluded_universes || []).join(", ") || "aucun")}.</li>
+    <li><b>Champs hors grille</b>, comptés ${h.default_cost} : ${rep.unpriced_fields.length ? esc(rep.unpriced_fields.join(", ")) : "aucun"}.</li>
+    <li><b>Non vus</b> : ${h.not_seen.map(esc).join(" ; ")}.</li></ul>`;
+  // Les anomalies restent visibles, hors du repli.
+  const al = [];
+  if (rep.n_mismatches) al.push(`${plural(rep.n_mismatches, "passe")} dont le nombre de tickers reconstitué diffère du relevé : ${rep.mismatches.slice(-5).map(x => `${esc(x.universe)} le ${fmtDayY(x.date)}, ${x.reconstitue} contre ${x.n_requested}`).join(" ; ")}.`);
+  if (rep.anonymous.length) al.push(`${plural(rep.anonymous.length, "passe")} sans liste de tickers reconstituable, comptée${rep.anonymous.length > 1 ? "s" : ""} en couples anonymes.`);
+  if (rep.unreadable) al.push(`${plural(rep.unreadable, "relevé illisible", "relevés illisibles")}.`);
+  $("#alerts").innerHTML = al.length ? `<div class="banner warn"><div class="list">${al.map(a => `<div>${a}</div>`).join("")}</div></div>` : "";
+}
+api("GET", "/consumption?months=12").then(rep => {
+  REP = rep;
+  tiles(rep); chart(rep); hypotheses(rep);
+  const ms = rep.months.filter(m => m.covered || m.baseline).reverse();
+  $("#month").innerHTML = ms.map(m => `<button data-v="${m.month}">${cap(monthName(m.month))}${m.current ? " · en cours" : ""}</button>`).join("");
+  if (ms.length) { $("#month").dataset.value = ms[0].month; seg($("#month"), detail); detail(ms[0].month); }
+  sortable($("#tu")); sortable($("#tf"));
+}).catch(fail);
+</script>{% endblock %}

@@ -1,0 +1,75 @@
+<!doctype html>
+{% set ui = base_url %}
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Univers{% endblock %} · DataLoader</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script>
+// Thème posé avant le premier rendu : pas de flash clair en mode sombre. ?theme=dark force le thème (captures).
+(function () { let t = new URLSearchParams(location.search).get("theme");
+  if (!t) { try { t = localStorage.getItem("dataloader.theme"); } catch (e) {} }
+  if (t === "dark") document.documentElement.setAttribute("data-theme", "dark"); })();
+</script>
+<link rel="stylesheet" href="{{ base_url }}/static/app.css?v=8">
+<script>const BASE = {{ base_url|tojson }}, UI = {{ ui|tojson }};</script>
+<script src="{{ base_url }}/static/app.js?v=6"></script>
+{% if base_url %}<link rel="stylesheet" href="/shared/ask/ask-widget.css">{% endif %}
+{% block head %}{% endblock %}</head>
+<body>
+<aside class="side" aria-label="Navigation">
+ <div class="brand">
+  <span class="brand-link">
+   <span class="logo-squares" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+   <span><a class="brand-name" href="{{ ui }}/">DataLoader</a>
+   {% if base_url %}<a class="brand-back" href="/" title="Retour au dashboard Acme AM">← Dashboard</a>{% else %}<span class="brand-back">Univers et store</span>{% endif %}</span>
+  </span>
+  <button type="button" class="theme-toggle" id="themeToggle" title="Basculer le thème" aria-label="Basculer le thème">
+   <svg class="icon-moon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
+   <svg class="icon-sun" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+  </button>
+ </div>
+ <nav class="nav">
+  <div class="side-label">Aujourd'hui</div>
+  <div class="nav-group" style="--c:var(--hausse)">
+   <a href="{{ ui }}/tonight" {% if page == 'tonight' %}aria-current="page"{% endif %}>
+    <svg width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+    Ce soir</a>
+  </div>
+  <div class="side-label">Univers</div>
+  <div class="nav-group" style="--c:var(--indigo)">
+   <a href="{{ ui }}/" {% if page in ('index','universe') %}aria-current="page"{% endif %}>
+    <svg width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"/></svg>
+    Registre</a>
+   <a href="{{ ui }}/data" {% if page == 'data' %}aria-current="page"{% endif %}>
+    <svg width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"/></svg>
+    Données et API</a>
+   <a href="{{ ui }}/readers" {% if page == 'readers' %}aria-current="page"{% endif %}>
+    <svg width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+    Lecteurs</a>
+   <a href="{{ ui }}/new" {% if page == 'new' %}aria-current="page"{% endif %}>
+    <svg width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+    Nouvel univers</a>
+   <a href="{{ ui }}/alerts" {% if page == 'alerts' %}aria-current="page"{% endif %}>
+    <svg width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>
+    Alertes qualité</a>
+  </div>
+  <div class="side-label">Bloomberg</div>
+  <div class="nav-group" style="--c:var(--hausse)">
+   <a href="{{ ui }}/requests" {% if page == 'requests' %}aria-current="page"{% endif %}>
+    <svg width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>
+    Requêtes</a>
+   <a href="{{ ui }}/consumption" {% if page == 'consumption' %}aria-current="page"{% endif %}>
+    <svg width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+    Consommation</a>
+  </div>
+ </nav>
+ {% if base_url %}<div id="pask-mount" class="side-ask"></div>{% endif %}
+ <div class="side-foot" id="health"></div>
+</aside>
+<main class="content">{% block main %}{% endblock %}</main><div id="toast" role="status" aria-live="polite"></div>
+{% block script %}{% endblock %}
+{% if base_url %}<script>window.DL_PAGE = {{ page|tojson }}; window.DL_UNIVERSE = {{ (universe or "")|tojson }};</script>
+<script src="{{ base_url }}/static/ask.js?v=2"></script>
+<script src="/shared/ask/ask-widget.js" defer></script>{% endif %}
+</body></html>

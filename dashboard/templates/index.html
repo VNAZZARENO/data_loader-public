@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block main %}
+<div class="pagehead"><div class="grow"><h1>Univers</h1>
+<p class="lede">Composition, fraîcheur des données et dernière passe d'extraction de chaque univers. Le loader relit ce registre à chaque lancement.</p></div></div>
+<div class="tiles" id="tiles"></div>
+<div class="card flush">
+ <div class="cardhead"><h2 class="grow">Registre <span class="muted" id="count"></span></h2>
+  <label class="inline">Étiquette <select id="labelFilter"><option value="">toutes</option></select></label>
+  <span id="swWatch"></span></div>
+ <div class="scroll"><table id="t" class="tbl-first"><thead><tr>
+ <th data-sort>Univers</th>
+ <th data-sort title="Outils, stratégies et projets qui lisent les sorties de l'univers (config/consumers.yaml). Détail dans l'onglet Lecteurs de chaque univers.">Lecteurs</th>
+ <th class="num" data-sort title="Lecteurs déclarés vus par l'API sur 7 jours (identifiés par X-Consumer) / lecteurs déclarés. Détail : écran Lecteurs">Vus / déclarés</th>
+ <th class="num" data-sort>Actifs</th>
+ <th class="num" data-sort title="Tickers sortis de l'univers mais toujours extraits pour l'historique">Sortis suivis</th>
+ <th data-sort title="Dernière modification de la composition. Âge en jours ouvrés : orange au-delà de 65, rouge au-delà de 130.">Composition</th>
+ <th data-sort title="Dernière date présente dans le store. Âge en jours ouvrés : orange au-delà de 1, rouge au-delà de 3.">Données</th>
+ <th data-sort>Dernière passe</th>
+ <th data-sort title="État du soir : prêt, en cours, attendu à l'heure apprise des dernières passes, en retard">Prêt ce soir</th>
+ <th data-sort title="Extraction Bloomberg de l'univers par le loader">Extraction</th>
+ <th class="num" data-sort title="Requêtes Bloomberg en attente d'exécution ou de validation">Requêtes</th></tr></thead>
+ <tbody></tbody></table></div></div>
+{% endblock %}
+{% block script %}<script>
+$("#tiles").innerHTML = skTiles(4);
+$("#t tbody").innerHTML = skRows(9, 12);
+$("#swWatch").innerHTML = switchHTML("watch", "À surveiller seulement", store.get("watch", false));
+
+const problems = u => {
+  const p = [];
+  if (!u.in_store) p.push("pas au store");
+  else if ((u.data_age_bd ?? 99) > 3) p.push("données en retard");
+  if ((u.composition_age_bd ?? 0) > 130) p.push("composition ancienne");
+  if (u.last_run && ["failed", "partial"].includes(u.last_run.status)) p.push("dernière passe incomplète");
+  if (u.consumers?.by_status?.en_echec) p.push("lecteur en échec");
+  if (u.bloomberg && !u.fetch_enabled) p.push("extraction coupée");
+  return p;
+};
+const KIND = u => u.kind === "index" ? `Indice ${u.source.index || ""}` : u.source.index ? `Liste · ${u.source.index}` : "Liste";
+const consCell = c => {
+  if (!c || !c.n) return `<td data-v="0"><span class="muted">aucun</span></td>`;
+  const bad = Object.entries(c.by_status).filter(([s]) => CONS[s] && CONS[s][0]).map(([s, n]) => tag(CONS[s][0], `${n} ${CONS[s][1]}`)).join(" ");
+  const detail = Object.entries(c.by_status).map(([s, n]) => `${n} ${n > 1 ? (CONS[s] || [0, 0, s])[2] : (CONS[s] || [0, s])[1]}`).join(" · ");
+  return `<td data-v="${c.n}" title="${esc(detail + "\n" + c.labels.join("\n"))}">${c.n}${bad ? ` <span class="sub">${bad}</span>` : ""}</td>`;
+};
+const fetchCell = u => {
+  if (!u.bloomberg) return `<td data-v="hors"><span class="muted" title="Source : ${esc(u.source.type || "")}">hors Bloomberg</span></td>`;
+  if (!u.fetch_enabled) return `<td data-v="coupee">${tag("warn", "coupée")}</td>`;
+  return `<td data-v="active">active${u.n_fetch_off ? `<span class="sub">${plural(u.n_fetch_off, "ticker coupé", "tickers coupés")}</span>` : ""}</td>`;
+};
+
+function renderTiles(us) {
+  const sum = k => us.reduce((a, u) => a + (u[k] || 0), 0);
+  const late = us.filter(u => u.in_store && (u.data_age_bd ?? 99) > 3).length, absent = us.filter(u => !u.in_store).length;
+  const oldComp = us.filter(u => (u.composition_age_bd ?? 0) > 130).length;
+  const broken = us.filter(u => u.consumers?.by_status?.en_echec).length, frozen = us.filter(u => u.consumers?.by_status?.donnees_figees).length;
+  const orphan = us.filter(u => !u.consumers?.n).length;
+  const tiles = [
+    `<div class="tile"><div class="k">Registre</div><div class="main"><span class="v">${us.length}</span><span class="unit">univers</span></div>
+      <dl class="kv"><dt>Tickers actifs</dt><dd>${nf(sum("n_active"))}</dd><dt>Sortis, toujours extraits</dt><dd>${nf(sum("n_deprecated"))}</dd>
+      <dt>Requêtes Bloomberg en attente</dt><dd>${sum("open_requests") ? `<a href="${UI}/requests">${sum("open_requests")}</a>` : 0}</dd></dl></div>`,
+    `<div class="tile"><div class="k">Fraîcheur des données</div><div class="main"><span class="v ${late ? "crit-t" : ""}">${late}</span><span class="unit">univers en retard de plus de 3 j ouvrés</span></div>
+      <dl class="kv"><dt>Jamais extraits ni importés</dt><dd>${absent}</dd><dt>Composition de plus de 130 j ouvrés</dt><dd>${oldComp}</dd></dl></div>`,
+    `<div class="tile"><div class="k">Lecteurs des univers</div><div class="main"><span class="v ${broken ? "crit-t" : ""}">${broken}</span><span class="unit">univers avec un lecteur en échec</span></div>
+      <dl class="kv"><dt>Avec un lecteur aux données figées</dt><dd>${frozen}</dd><dt>Sans lecteur déclaré</dt><dd>${orphan}</dd></dl></div>`,
+    `<a class="tile" id="consoTile" href="${UI}/consumption"><div class="k">Consommation Bloomberg du mois</div><div class="sk big"></div>
+      <div class="sk line" style="width:90%"></div><div class="sk line" style="width:70%"></div></a>`];
+  $("#tiles").innerHTML = tiles.join("");
+  enter($$("#tiles .tile"));
+}
+function renderConso(rep) {
+  const i = rep.months.findIndex(m => m.current), cur = rep.months[i], prev = rep.months[i - 1]; const el = $("#consoTile");
+  if (!cur) { el.innerHTML = `<div class="k">Consommation Bloomberg du mois</div><div class="main"><span class="unit">pas de relevé ce mois</span></div>`; return; }
+  const p = prev && prev.to_date, d = p && p.baseline ? 100 * (cur.baseline - p.baseline) / p.baseline : null;
+  const day = cur.to_date ? cur.to_date.day : null, prevName = prev ? monthName(prev.month).split(" ")[0] : "";
+  el.innerHTML = `<div class="k">Consommation Bloomberg · ${monthName(cur.month)}</div>
+    <div class="main"><span class="v">${nf(cur.baseline)}</span><span class="unit">couples</span>
+    ${d == null ? "" : `<span class="tag ${d > 0 ? "crit" : "good"}" title="Comparé au ${day} ${prevName} : ${nf(p.baseline)} couples">${d > 0 ? "+" : ""}${nf(d)} % vs ${day} ${prevName}</span>`}</div>
+    <dl class="kv"><dt>Estimation au coût des champs</dt><dd>${nf(cur.estimate)}</dd>${prev ? `<dt>${prevName[0].toUpperCase() + prevName.slice(1)} complet</dt><dd>${nf(prev.baseline)}</dd>` : ""}</dl>`;
+  enter(el);
+}
+
+let US = [];
+function applyFilters() {
+  const lab = $("#labelFilter").value, watch = $("#watch").checked; let n = 0;
+  $$("#t tbody tr").forEach(tr => { const u = US.find(x => x.universe === tr.dataset.u); if (!u) return;
+    tr.hidden = (lab && !u.labels.includes(lab)) || (watch && !problems(u).length); if (!tr.hidden) n++; });
+  $("#count").textContent = `· ${n === US.length ? plural(n, "univers", "univers") : `${n} sur ${US.length}`}${watch ? " à surveiller" : ""}`;
+}
+Promise.all([api("GET", "/universes"), api("GET", "/labels")]).then(([us, vocab]) => {
+  US = us;
+  const lib = id => (vocab.find(l => l.id === id) || {libelle: id}).libelle;
+  $("#labelFilter").innerHTML += vocab.map(l => `<option value="${esc(l.id)}">${esc(l.libelle)}</option>`).join("");
+  renderTiles(us);
+  api("GET", "/consumption?months=2").then(renderConso).catch(() => { $("#consoTile").innerHTML = `<div class="k">Consommation Bloomberg du mois</div><div class="main"><span class="unit">indisponible</span></div>`; });
+  $("#t tbody").innerHTML = us.map(u => { const pb = problems(u); return `<tr data-u="${esc(u.universe)}">
+    <td class="wrap" style="min-width:240px;max-width:380px" data-v="${esc(u.name)}"><a href="${UI}/u/${encodeURIComponent(u.universe)}"><b>${esc(u.name)}</b></a>
+      <span class="sub">${esc(u.universe)} · ${esc(KIND(u))}${u.labels.length ? " · " + esc(u.labels.map(lib).join(", ")) : ""}</span></td>
+    ${consCell(u.consumers)}
+    <td class="num nowrap" data-v="${u.readers_seen ?? -1}">${u.readers_seen == null ? "—" : `${u.readers_seen} / ${u.consumers?.n ?? 0}`}</td>
+    <td class="num" data-v="${u.n_active}">${nf(u.n_active)}</td><td class="num" data-v="${u.n_deprecated}">${u.n_deprecated ? nf(u.n_deprecated) : ""}</td>
+    <td class="nowrap" data-v="${u.composition_age_bd ?? 9999}">${u.composition_updated_at ? fmtDay(u.composition_updated_at) : `<span class="muted">jamais</span>`}<span class="sub">${ageCell(u.composition_age_bd, 65, 130)}</span></td>
+    <td class="nowrap" data-v="${u.data_age_bd ?? 9999}">${u.data_date ? fmtDay(u.data_date) + `<span class="sub">${ageCell(u.data_age_bd, 1, 3)}</span>` : `<span class="muted">${u.in_store ? "aucune" : "pas au store"}</span>`}</td>
+    <td class="nowrap" data-v="${u.last_run?.started_at || ""}" title="${u.last_run?.profile ? "Profil " + esc(u.last_run.profile) + (u.last_run.host ? " · poste " + esc(u.last_run.host) : "") : ""}">${u.last_run?.started_at ? fmtDay(u.last_run.started_at) + `<span class="sub">${runState(u.last_run)}</span>` : `<span class="muted">jamais</span>`}</td>
+    <td class="nowrap" data-v="${esc(u.freshness?.state || "")}">${freshCell(u.freshness)}</td>
+    ${fetchCell(u)}
+    <td class="num" data-v="${u.open_requests || 0}">${u.open_requests ? `<a href="${UI}/requests">${u.open_requests}</a>` : ""}</td></tr>`; }).join("")
+    || `<tr><td colspan="11" class="empty">Registre vide. Lancer <code>python -m dl.migrate seed --all</code>.</td></tr>`;
+  sortable($("#t"));
+  applyFilters();
+  enter($$("#t tbody tr").slice(0, 20));
+}).catch(fail);
+$("#labelFilter").onchange = applyFilters;
+$("#watch").onchange = e => { store.set("watch", e.target.checked); applyFilters(); };
+</script>{% endblock %}

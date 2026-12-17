@@ -1,0 +1,46 @@
+{% extends "base.html" %}{% block title %}Requêtes Bloomberg{% endblock %}
+{% block main %}
+<div class="pagehead"><div class="grow"><h1>Requêtes Bloomberg</h1>
+<p class="lede">Déposées ici, exécutées par le loader sur le poste Bloomberg à son prochain lancement, puis appliquées au registre depuis cette page.</p></div></div>
+<div class="card flush"><div class="scroll"><table id="t" class="tbl-first"><thead><tr><th>Déposée le</th><th>Univers</th><th>Demande</th><th>Statut</th><th>Résultat</th><th></th></tr></thead><tbody></tbody></table></div>
+<details class="method" style="padding:0 16px 10px"><summary><b>Exécution manuelle</b> · sur le poste Bloomberg, sans attendre le prochain lancement</summary><div class="body"><code>python bloomberg_loader.py --process-requests</code></div></details></div>
+{% endblock %}
+{% block script %}<script>
+// Statut : teinte seulement quand une action ou une attention est requise.
+const ST = {pending: ["info", "en attente"], claimed: ["info", "en cours"], done: ["warn", "à valider"], failed: ["crit", "en échec"], applied: ["", "appliquée"], rejected: ["", "rejetée"]};
+const TYPE = {index_members: "Composition de l'indice", index_members_hist: "Historique de composition"};
+const list = a => `${esc(a.slice(0, 8).join(", "))}${a.length > 8 ? ` et ${a.length - 8} autres` : ""}`;
+function detail(r) {
+  if (r.status === "failed") return `<span class="crit-t">${esc(r.error)}</span>`;
+  const p = r.preview; if (!p) return esc(fixPlurals(r.note || "").replace(/^rev (\d+)/, "révision $1"));
+  if (p.error) return `<span class="crit-t">${esc(p.error)}</span>`;
+  if (p.dates) return `${plural(p.dates.length, "composition")}, ${plural(p.n_tickers, "ticker")}`;
+  return `${nf(p.n_old)} → ${nf(p.n_new)} tickers
+   ${p.joiners.length ? `<span class="sub"><span class="good-t">${p.joiners.length} ${p.joiners.length > 1 ? "entrées" : "entrée"}</span> · ${list(p.joiners)}</span>` : ""}
+   ${p.leavers.length ? `<span class="sub"><span class="crit-t">${p.leavers.length} ${p.leavers.length > 1 ? "sorties" : "sortie"}</span> · ${list(p.leavers)}</span>` : ""}
+   ${p.unmapped_exchanges.length ? `<span class="sub">places inconnues : ${esc(p.unmapped_exchanges.join(", "))}</span>` : ""}${p.guardrail ? ` ${tag("crit", "plus de 50 % de changement", "Garde-fou : la composition change de plus de moitié")}` : ""}`;
+}
+let pulseId = null;
+function load() {
+  return api("GET", "/requests").then(rs => {
+    $("#t tbody").innerHTML = rs.map(r => { const [cls, lab] = ST[r.status] || ["warn", r.status], g = !!(r.preview && r.preview.guardrail);
+     return `<tr data-id="${esc(r.id)}"><td class="nowrap">${fmtDT(r.created_at)}</td>
+     <td><a href="${UI}/u/${encodeURIComponent(r.universe)}">${esc(r.universe)}</a></td><td class="nowrap">${esc(TYPE[r.type] || r.type)}${r.params.index ? `<span class="sub">${esc(r.params.index)}</span>` : ""}</td>
+     <td>${cls ? tag(cls, lab) : `<span class="muted">${lab}</span>`}</td><td class="wrap">${detail(r)}</td><td class="nowrap" style="text-align:right">
+     ${r.status === "done" ? `<button class="sm ${g ? "danger" : "primary"}" data-act="apply" data-g="${g}">${g ? "Forcer malgré le garde-fou" : "Appliquer"}</button> <button class="sm" data-act="reject">Rejeter</button>` : ""}
+     ${r.status === "pending" ? `<button class="sm" data-act="cancel">Annuler</button>` : ""}</td></tr>`; }).join("")
+     || `<tr><td colspan="6" class="empty">Aucune requête.</td></tr>`;
+    if (pulseId) { pulse($(`#t tr[data-id="${CSS.escape(pulseId)}"]`)); pulseId = null; }
+  }).catch(fail);
+}
+$("#t").addEventListener("click", e => { const b = e.target.closest("[data-act]"); if (!b) return; const id = b.closest("tr").dataset.id, act = b.dataset.act;
+  const run = () => (act === "cancel" ? api("DELETE", `/requests/${id}`) : api("POST", `/requests/${id}/${act}`, {force: b.dataset.g === "true"}))
+    .then(() => { toast({apply: "Composition appliquée", reject: "Requête rejetée", cancel: "Requête annulée"}[act]); pulseId = id; return load(); });
+  if (act === "apply" && b.dataset.g === "true")
+    modal({title: "Appliquer malgré le garde-fou", lede: "La composition proposée change de plus de moitié. Vérifier les entrées et sorties avant d'appliquer.", trigger: b,
+      ok: "Appliquer quand même", okClass: "danger solid", onOk: run}).catch(e => { fail(e); load(); });
+  else run().catch(e => { fail(e); load(); });
+});
+$("#t tbody").innerHTML = skRows(6, 4);
+load().then(() => enter($("#t tbody")));
+</script>{% endblock %}

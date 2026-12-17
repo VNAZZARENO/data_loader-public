@@ -1,0 +1,63 @@
+# Universe -> consumers mapping (illustrative). Read by the loader (each pass logs the
+# consumers of its universe and warns when one of them expects a field that is not
+# collected) and by `python -m dl.consumers check|matrix`.
+# Statuses: actif, donnees_figees, en_echec, dormant, mort, ponctuel.
+version: 1
+updated: 2026-12-17
+consumers:
+  momentum_backtest:
+    label: "Momentum backtest (research)"
+    kind: research
+    status: actif
+    repo: ../research/momentum
+    entry: run_backtest.py
+    schedule: "manual"
+    reads:
+      - {universe: demo, artefact: store, fields: [price], via: "dl.store.reader, layer=clean"}
+    evidence: ["run_backtest.py:12"]
+    notes: "Example research consumer reading the clean layer of the store."
+  value_screen:
+    label: "Value screen (daily)"
+    kind: prod
+    status: actif
+    repo: ../screens/value
+    entry: screen.py
+    schedule: "19:00 mon-fri"
+    reads:
+      - {universe: demo, artefact: store, fields: [price, Pxtobook, EPS]}
+    evidence: ["screen.py:30"]
+    notes: "Ranks the universe on price-to-book and earnings yield."
+  dashboard_api:
+    label: "Read API (v2)"
+    kind: service
+    status: actif
+    repo: .
+    entry: dashboard/app.py
+    schedule: "always on"
+    reads:
+      - {universe: demo, artefact: store, fields: [price, Pxtobook, EPS], via: "/api/v2/data"}
+      - {universe: sxxr, artefact: store, fields: [price], via: "/api/v2/data"}
+    evidence: ["dashboard/routers/api_v2.py:1"]
+    notes: "Serves the store to downstream tools over HTTP."
+  macro_monitor:
+    label: "Macro monitor"
+    kind: cron
+    status: dormant
+    repo: ../macro
+    entry: monitor.py
+    schedule: "07:00 mon-fri"
+    reads:
+      - {universe: global_macro, artefact: store, fields: [price]}
+    evidence: ["monitor.py:8"]
+    notes: "Example of a dormant consumer."
+  hotel_dashboard:
+    label: "Hotel occupancy dashboard"
+    kind: service
+    status: actif
+    repo: ../hotel-dashboard
+    entry: app.py
+    schedule: "monthly"
+    reads:
+      - {universe: hotellerie_fr, artefact: store, fields: [taux_occupation, nuitees], via: "/api/v2/data"}
+    evidence: ["app.py:20"]
+    notes: "Example consumer of a non-Bloomberg (INSEE) universe."

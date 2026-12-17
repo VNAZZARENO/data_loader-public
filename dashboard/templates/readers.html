@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Lecteurs{% endblock %}
+{% block main %}
+<div class="pagehead"><div class="grow"><h1>Lecteurs</h1>
+ <p class="lede">Ce que <code>consumers.yaml</code> déclare, comparé à ce que l'API voit passer sur 7 jours. Le fichier reste la référence : chaque constat propose le bloc à y coller.</p></div></div>
+<div id="since"></div>
+<div class="tiles" id="tiles"></div>
+<div class="card flush"><div class="cardhead"><h2 class="grow">À corriger dans consumers.yaml <span class="muted" id="fN"></span></h2></div>
+ <div class="scroll"><table class="tbl-first" id="f"><thead><tr><th>Lecteur</th><th>Constat</th><th>Déclaré</th><th>Observé</th><th></th></tr></thead><tbody></tbody></table></div></div>
+<div class="card flush"><div class="cardhead"><h2 class="grow">Lectures observées et version lue</h2><span class="muted" style="font-size:11.5px">7 derniers jours, hors dashboard</span></div>
+ <div class="scroll"><table class="tbl-first" id="r"><thead><tr><th data-sort>Lecteur</th><th data-sort>Univers</th><th data-sort>Accès</th><th class="num" data-sort>Lectures</th><th data-sort>Dernière lecture</th><th data-sort>Version lue</th><th data-sort>Donnée du jour</th></tr></thead><tbody></tbody></table></div></div>
+{% endblock %}
+{% block script %}<script>
+const KIND = {non_declare: ["crit", "non déclaré"], champ_non_declare: ["warn", "champ non déclaré"], jamais_vu: ["warn", "jamais vu"]};
+const ROUTE = {data: ["good", "API v2"], membership: ["good", "API v2"], series_v1: ["info", "API v1 series"], partage: ["warn", "repli partage"]};
+const WHO = w => /^(\d{1,3}\.){3}\d{1,3}$|^::1$/.test(w) ? `<span title="Lecture sans en-tête X-Consumer : seule l'adresse est connue">${esc(w)} <span class="muted">· sans X-Consumer</span></span>` : `<b>${esc(w)}</b>`;
+$("#tiles").innerHTML = skTiles(3); $("#f tbody").innerHTML = skRows(5, 4); $("#r tbody").innerHTML = skRows(7, 4);
+api("GET", "/v2/reads/summary").then(s => {
+  if (!s.window_full) $("#since").innerHTML = `<div class="banner info" style="margin-bottom:14px">Journal des lectures tenu depuis le ${fmtDT(s.since)} : la fenêtre de ${s.days} jours n'est pas encore pleine, un lecteur hebdomadaire peut apparaître « jamais vu » à tort.</div>`;
+  const t = s.tiles, m = t.migration, pc = x => m.total ? 100 * x / m.total : 0;
+  $("#tiles").innerHTML = `
+   <div class="tile"><div class="k">Lectures déclarées</div><div class="main"><span class="v">${t.declared}</span><span class="unit">dans ${plural(t.n_consumers, "lecteur")}</span></div>
+    <dl class="kv"><dt>Vues ces 7 jours</dt><dd>${t.seen}</dd><dt>Jamais vues</dt><dd class="${t.never_seen ? "warn-t" : ""}">${t.never_seen}</dd><dt>Hors API (fichier, store)</dt><dd>${t.off_api}</dd></dl></div>
+   <div class="tile"><div class="k">Lectures non déclarées</div><div class="main"><span class="v ${t.undeclared ? "crit-t" : ""}">${t.undeclared}</span></div>
+    <dl class="kv"><dt>Lecteur ou univers non déclaré</dt><dd>${t.unknown_reader}</dd><dt>Champ non déclaré</dt><dd>${t.undeclared_field}</dd></dl></div>
+   <div class="tile"><div class="k">Migration xlsx → API</div><div class="main"><span class="v">${m.migre} / ${m.total}</span><span class="unit">lectures</span></div>
+    <div class="bar-prog" style="margin:4px 0 10px"><i style="width:${pc(m.migre)}%;background:var(--hausse)"></i><i style="width:${pc(m.en_cours)}%;background:color-mix(in srgb,var(--hausse) 35%,transparent)"></i></div>
+    <dl class="kv"><dt>Migrées</dt><dd>${m.migre}</dd><dt>En cours</dt><dd>${m.en_cours}</dd><dt>À faire</dt><dd>${m.a_faire}</dd></dl></div>`;
+  $("#fN").textContent = s.findings.length ? `· ${plural(s.findings.length, "constat")}` : "";
+  $("#f tbody").innerHTML = s.findings.map((f, i) => `<tr><td>${WHO(f.who)}</td><td>${tag(...KIND[f.kind])}</td>
+    <td>${f.declared ? `${esc(f.universe)} · ${esc(f.declared.join(", ") || "tous champs")}` : `<span class="muted">rien</span>`}</td>
+    <td>${f.observed ? `${esc(f.universe)} · ${esc(f.observed.join(", ") || "—")}` : `<span class="muted">aucune lecture en ${s.days} jours</span>`}</td>
+    <td style="text-align:right"><button class="sm" data-i="${i}">Bloc YAML</button></td></tr>`).join("")
+    || `<tr><td colspan="5" class="empty">Rien à corriger.</td></tr>`;
+  $("#f").addEventListener("click", e => { const b = e.target.closest("[data-i]"); if (!b) return; const f = s.findings[+b.dataset.i];
+    modal({title: "À coller dans config/consumers.yaml", lede: `${esc(KIND[f.kind][1])} · ${esc(f.who)} · ${esc(f.universe)}`, trigger: b,
+      body: `<textarea readonly style="min-height:140px;width:100%;font-family:var(--mono);font-size:12px">${esc(f.yaml)}</textarea>`, ok: "Copier",
+      onOk: () => navigator.clipboard.writeText(f.yaml).then(() => toast("Copié"))}); });
+  $("#r tbody").innerHTML = s.readers.map(r => { const [c, l] = ROUTE[r.route] || ["off", r.route];
+    return `<tr><td>${WHO(r.who)}</td><td class="mono" style="font-size:12px">${esc(r.universe)}</td><td>${tag(c, l)}</td><td class="num" data-v="${r.n}">${nf(r.n)}</td>
+      <td class="nowrap" data-v="${esc(r.last)}">${fmtDT(r.last)}</td>
+      <td class="mono" style="font-size:11.5px">${esc(r.data_version || "—")}</td>
+      <td>${r.ready === true ? `<span class="good-t">oui</span>` : r.ready === false ? tag("crit", "non") : `<span class="muted">—</span>`}</td></tr>`; }).join("")
+    || `<tr><td colspan="7" class="empty">Aucune lecture par l'API ces ${s.days} jours.</td></tr>`;
+  sortable($("#r"));
+}).catch(fail);
+</script>{% endblock %}

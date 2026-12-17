@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Ce soir{% endblock %}
+{% block main %}
+<div class="pagehead"><div class="grow"><h1>Ce soir <span class="muted" id="day"></span></h1>
+ <p class="lede">Chaque univers annonce l'heure à laquelle il sera prêt ; chaque lecteur planifié est placé à son heure de lecture.</p></div></div>
+<div id="banner"></div>
+<div class="tiles" id="tiles"></div>
+<div class="card"><div class="cardhead"><h2 class="grow">Frise du soir <span class="muted">· 17:00 à 21:00, heure de Paris</span></h2></div>
+ <div class="tl" id="timeline"></div>
+ <div class="tl-legend">
+  <span><i style="width:16px;height:9px;border-radius:3px;background:color-mix(in srgb,var(--indigo) 22%,transparent)"></i>Passe en cours</span>
+  <span><i style="width:16px;height:9px;border-radius:3px;outline:1px dashed var(--encre-3);outline-offset:-1px"></i>Passe attendue</span>
+  <span><i style="width:1.5px;height:12px;background:var(--baisse)"></i>Maintenant</span>
+  <span><i style="width:2px;height:12px;background:var(--hausse)"></i>Prêt</span>
+  <span><i style="width:10px;height:10px;border-radius:50%;box-shadow:0 0 0 2px var(--hausse)"></i>Lecture d'une donnée prête</span>
+  <span><i style="width:10px;height:10px;border-radius:50%;box-shadow:0 0 0 2px var(--baisse)"></i>Lecture trop tôt</span>
+  <span><i style="width:10px;height:10px;border-radius:50%;box-shadow:0 0 0 2px var(--or)"></i>Lecture à venir</span>
+  <span><i style="width:10px;height:10px;border-radius:50%;box-shadow:0 0 0 2px var(--estompe)"></i>Pas de référence pour en juger</span></div>
+ <details class="method"><summary><b>Méthode</b> · heure attendue = médiane des 20 dernières fins de passe, + 15 min</summary>
+  <div class="body">Un univers passe « en retard » quand l'heure attendue est dépassée sans marqueur prêt du jour. Les lectures planifiées viennent de <code>consumers.yaml</code> (champ <code>schedule</code>) ; une lecture est « trop tôt » si elle a lieu avant le marqueur prêt du jour, ou avant l'heure attendue s'il n'est pas encore posé. Une lecture faite plus de 3 h avant la passe (le matin, par exemple) lit comme prévu la version de la veille : elle n'est pas comptée trop tôt. Sans heure attendue (moins de 5 passes connues) ni marqueur, une lecture passée reste sans verdict.</div></details></div>
+<div class="card flush"><div class="cardhead"><h2 class="grow">État par univers</h2></div>
+ <div class="scroll"><table class="tbl-first" id="t"><thead><tr><th>Univers</th><th>État</th><th>Attendu prêt</th><th>Prêt à</th><th>Version</th><th>Lectures du jour</th></tr></thead><tbody></tbody></table></div></div>
+{% endblock %}
+{% block script %}<script>
+const T0 = 17 * 60, T1 = 21 * 60;
+const mins = hm => { const [h, m] = hm.split(":").map(Number); return h * 60 + m; };
+const pos = hm => Math.max(0, Math.min(100, (mins(hm) - T0) / (T1 - T0) * 100));
+const inWin = hm => hm && mins(hm) >= T0 && mins(hm) <= T1;
+const READ_CLS = {trop_tot: "bad", a_venir: "wait", inconnu: "unk"};
+const VERDICT = {ok: "lit la donnée du jour", veille: "lit la veille, comme prévu", trop_tot: "lit trop tôt", a_venir: "à venir", inconnu: "sans référence"};
+const hmOf = iso => new Date(iso).toLocaleTimeString("fr-FR", {hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris"});
+
+function render(d) {
+  $("#day").textContent = "· " + new Date(d.date + "T12:00:00").toLocaleDateString("fr-FR", {weekday: "long", day: "numeric", month: "long"});
+  const early = d.reads.filter(r => r.verdict === "trop_tot");
+  $("#banner").innerHTML = early.length ? `<div class="banner crit"><div><b>${plural(early.length, "lecture")} avant que la donnée soit prête.</b>
+    ${early.map(r => `${esc(r.label)} (${r.time}) lit <b>${esc(r.universe)}</b>`).join(" ; ")}.
+    Avec <code>wait_until_ready=True</code>, ces lecteurs attendraient au lieu de lire la veille.</div></div>` : "";
+  const st = d.universes, n = s => st.filter(u => s.includes(u.state)).length;
+  $("#tiles").innerHTML = `
+    <div class="tile"><div class="k">Univers du soir</div><div class="main"><span class="v">${n(["pret", "partiel"])} / ${st.filter(u => u.state !== "hors_cadence").length}</span><span class="unit">prêts</span></div>
+     <dl class="kv"><dt>En cours</dt><dd>${n(["en_cours"])}</dd><dt>Attendus</dt><dd>${n(["attendu"])}</dd><dt>En retard ou en échec</dt><dd class="${n(["en_retard", "echec"]) ? "crit-t" : ""}">${n(["en_retard", "echec"])}</dd></dl></div>
+    <div class="tile"><div class="k">Lectures planifiées</div><div class="main"><span class="v">${d.reads.length}</span><span class="unit">aujourd'hui</span></div>
+     <dl class="kv"><dt>Lisent une donnée prête</dt><dd>${d.reads.filter(r => r.verdict === "ok" || r.verdict === "veille").length}</dd><dt>Lisent trop tôt</dt><dd class="${early.length ? "crit-t" : ""}">${early.length}</dd><dt>À venir</dt><dd>${d.reads.filter(r => r.verdict === "a_venir").length}</dd>${d.reads.some(r => r.verdict === "inconnu") ? `<dt>Sans référence</dt><dd>${d.reads.filter(r => r.verdict === "inconnu").length}</dd>` : ""}</dl></div>
+    <div class="tile"><div class="k">Lectures observées par l'API</div><div class="main"><span class="v">${d.observed.length}</span><span class="unit">depuis minuit</span></div>
+     <dl class="kv"><dt>Sur une donnée du jour</dt><dd>${d.observed.filter(o => o.ready).length}</dd><dt>Sans lecteur nommé</dt><dd>${d.observed.filter(o => !o.consumer).length}</dd></dl></div>`;
+  let h = '<div class="tl-axis">';
+  for (let t = T0; t <= T1; t += 30) h += `<span style="left:${(t - T0) / (T1 - T0) * 100}%">${String(t / 60 | 0).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}</span>`;
+  h += "</div>";
+  // Seuls les univers qui ont quelque chose dans la fenêtre : passe en cours, heure attendue, marqueur, lecture.
+  const busy = u => u.state === "en_cours" || (u.expected && !u.ready_today && inWin(u.expected))
+    || (u.ready_today && inWin(hmOf(u.ready.ready_at))) || d.reads.some(r => r.universe === u.universe && inWin(r.time));
+  const shown = st.filter(busy), quiet = st.length - shown.length;
+  for (const u of shown) {
+    let tr = ""; for (let t = T0; t <= T1; t += 30) tr += `<i class="tl-grid" style="left:${(t - T0) / (T1 - T0) * 100}%"></i>`;
+    if (u.state === "en_cours" && u.current) { const a = hmOf(u.current.started_at);
+      tr += `<div class="tl-bar run" style="left:${pos(a)}%;width:${Math.max(pos(d.now) - pos(a), .6)}%"></div>`; }
+    if (u.expected && !u.ready_today && inWin(u.expected)) tr += `<div class="tl-bar expect" style="left:${pos(u.expected) - 1}%;width:1.2%" title="attendu ${u.expected}"></div>`;
+    if (u.ready_today) { const r = hmOf(u.ready.ready_at); if (inWin(r)) tr += `<i class="tl-ready" style="left:${pos(r)}%" title="prêt à ${r}"></i>`; }
+    for (const r of d.reads.filter(r => r.universe === u.universe && inWin(r.time)))
+      tr += `<i class="tl-read ${READ_CLS[r.verdict] || ""}" style="left:${pos(r.time)}%" title="${esc(r.time + " · " + r.label + " · " + (VERDICT[r.verdict] || r.verdict))}"></i>`;
+    if (u === shown[0] && inWin(d.now)) tr += `<i class="tl-now" style="left:${pos(d.now)}%"></i>`;
+    h += `<div class="tl-row"><div class="lbl"><b class="mono">${esc(u.universe)}</b><small>${esc((FRESH[u.state] || [, u.state])[1])}</small></div><div class="tl-track">${tr}</div></div>`;
+  }
+  if (!shown.length) h += `<div class="empty">Rien de prévu entre 17:00 et 21:00.</div>`;
+  if (quiet) h += `<p class="muted" style="margin:8px 0 0 150px;font-size:11.5px">${plural(quiet, "autre univers", "autres univers")} sans passe ni lecture dans la fenêtre : voir le tableau.</p>`;
+  $("#timeline").innerHTML = h;
+  $("#t tbody").innerHTML = st.map(u => { const rs = d.reads.filter(r => r.universe === u.universe), bad = rs.filter(r => r.verdict === "trop_tot").length;
+    return `<tr><td><a href="${UI}/u/${encodeURIComponent(u.universe)}" class="mono"><b>${esc(u.universe)}</b></a></td><td>${freshCell(u)}</td>
+      <td>${u.expected || "—"}</td><td>${u.ready_today ? hmOf(u.ready.ready_at) : "—"}</td>
+      <td class="mono" style="font-size:11.5px">${esc(u.ready?.data_version || "—")}</td>
+      <td>${rs.length ? `${rs.length}${bad ? `, <span class="crit-t">dont ${bad} trop tôt</span>` : ""}` : `<span class="muted">0</span>`}</td></tr>`; }).join("");
+}
+const load = () => api("GET", "/v2/tonight").then(render).catch(fail);
+load(); setInterval(load, 60000);
+</script>{% endblock %}

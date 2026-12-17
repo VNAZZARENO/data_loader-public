@@ -1,0 +1,51 @@
+{% extends "base.html" %}{% block title %}Nouvel univers{% endblock %}
+{% block main %}
+<div class="pagehead"><div class="grow"><h1>Nouvel univers</h1>
+<p class="lede">Disponible pour le loader dès sa création, sans modifier le YAML.</p></div></div>
+<div class="card"><div class="cardhead"><h2>Source</h2></div>
+ <div class="seg lg" id="src" data-value="paste"><button data-v="paste">Coller une liste</button><button data-v="index">Indice Bloomberg</button>
+  <button data-v="combine">Combiner</button><button data-v="clone">Cloner</button><button data-v="filter">Filtrer</button></div>
+ <p class="seghint" id="srcHint"></p>
+ <div style="margin-top:16px">
+ <div data-for="paste"><div class="row"><label class="field">Convention<select id="suffix"><option value=" Equity">Actions, suffixe « Equity » implicite</option><option value="">Mixte, clé jaune conservée</option></select></label>
+  <label class="field">Indice de référence, facultatif<input id="bench" placeholder="SXXR Index"></label></div>
+  <textarea id="text" placeholder="MC FP&#10;ROG SW Equity&#10;SAN SM&#10;SPY US Equity | ETF SPDR S&amp;P 500"></textarea>
+  <p class="seghint">Un ticker par ligne ; une description facultative après « | ».</p>
+  <div class="row" style="margin:10px 0 0;align-items:center"><button id="btnNorm">Aperçu de la normalisation</button><span id="normInfo" class="ink2"></span></div></div>
+ <div data-for="index" hidden><div class="row"><label class="field">Ticker de l'indice<input id="index" placeholder="SXXP Index"></label></div>
+  <p class="seghint">L'univers est créé vide ; la composition arrive dans Requêtes Bloomberg pour validation.</p></div>
+ <div data-for="combine" hidden><div class="row"><div class="field">Opération<div class="seg" id="how" data-value="union"><button data-v="union">Union</button><button data-v="intersection">Intersection</button><button data-v="difference" title="Le premier univers choisi, moins les autres">Différence</button></div></div>
+  <label class="field">Univers, Ctrl+clic pour en choisir plusieurs<select id="many" multiple size="8" style="min-width:260px"></select></label></div></div>
+ <div data-for="clone" hidden><div class="row"><label class="field">Univers source<select id="fromClone"></select></label></div></div>
+ <div data-for="filter" hidden><div class="row"><label class="field">Univers source<select id="fromFilter"></select></label><label class="field">Places<input id="exch" placeholder="FP, GY"></label>
+  <label class="field">Devises<input id="ccy" placeholder="EUR"></label><label class="field">Secteurs GICS<input id="sect" placeholder="Health Care"></label></div>
+  <p class="seghint">Secteur et devise viennent des données de référence du store, disponibles après une extraction.</p></div></div></div>
+<div class="card"><div class="cardhead"><h2>Identité</h2></div>
+ <div class="row"><label class="field">Identifiant, figé ensuite<input id="name" placeholder="mon_panier" pattern="[a-z0-9_]+" title="Minuscules, chiffres et _"></label>
+  <label class="field">Nom affiché<input id="label" style="min-width:260px"></label>
+  <label class="field grow">Description<input id="description" maxlength="500" style="width:100%"></label></div>
+ <div class="field" style="margin-bottom:14px">Étiquettes<div class="checks" id="labels"></div></div>
+ <div class="row" style="margin:0;align-items:flex-end"><label class="field">Profil de champs<select id="profile"><option value="">par défaut</option>{% for p in profiles %}<option>{{ p }}</option>{% endfor %}</select></label>
+ <span class="grow"></span><button class="primary" id="btnCreate">Créer l'univers</button></div></div>
+{% endblock %}
+{% block script %}<script>
+const HINT = {paste: "Tickers normalisés à la convention du projet.", index: "Composition récupérée par le loader à son prochain passage.",
+  combine: "Union, intersection ou différence d'univers existants.", clone: "Copie complète, historique d'appartenance inclus.", filter: "Sous-ensemble d'un univers par place, secteur ou devise."};
+const csv = id => $(id).value.split(",").map(s => s.trim()).filter(Boolean);
+const showSrc = v => { $("#srcHint").textContent = HINT[v]; $$("[data-for]").forEach(d => { d.hidden = d.dataset.for !== v; if (!d.hidden) enter(d); }); };
+const src = seg($("#src"), showSrc), how = seg($("#how"));
+showSrc(src.value);
+api("GET", "/universes").then(us => ["#many", "#fromClone", "#fromFilter"].forEach(id => $(id).innerHTML = us.map(u => `<option value="${esc(u.universe)}">${esc(u.name)} · ${esc(u.universe)}, ${plural(u.n_active, "actif")}</option>`).join(""))).catch(fail);
+api("GET", "/labels").then(v => $("#labels").innerHTML = v.map(l => `<label><input type="checkbox" value="${esc(l.id)}">${esc(l.libelle)}</label>`).join("")).catch(fail);
+$("#btnNorm").onclick = () => api("POST", "/normalize", {text: $("#text").value, ticker_suffix: $("#suffix").value}).then(r => { const ch = Object.entries(r.changed);
+  $("#normInfo").textContent = plural(r.tickers.length, "ticker") + (ch.length ? ` · ${ch.length} ${ch.length > 1 ? "normalisés" : "normalisé"} : ${ch.slice(0, 6).map(([a, b]) => `${a} → ${b}`).join(", ")}` : "")
+  + (r.duplicates.length ? ` · doublons : ${r.duplicates.join(", ")}` : "") + (r.unknown_exchanges.length ? ` · places inconnues : ${r.unknown_exchanges.join(", ")}` : ""); }).catch(fail);
+$("#btnCreate").onclick = () => { const s = src.value, body = {name: $("#name").value.trim(), label: $("#label").value.trim(), source: s, fields_profile: $("#profile").value,
+    description: $("#description").value.trim(), labels: $$("#labels input:checked").map(i => i.value)};
+  if (s === "paste") Object.assign(body, {text: $("#text").value, ticker_suffix: $("#suffix").value, benchmark: $("#bench").value.trim()});
+  if (s === "index") body.index = $("#index").value.trim();
+  if (s === "combine") Object.assign(body, {how: how.value, universes: [...$("#many").selectedOptions].map(o => o.value)});
+  if (s === "clone") body.from = $("#fromClone").value;
+  if (s === "filter") Object.assign(body, {from: $("#fromFilter").value, exchanges: csv("#exch"), currencies: csv("#ccy"), sectors: csv("#sect")});
+  api("POST", "/universes", body).then(r => location.href = `${UI}/u/${encodeURIComponent(r.universe)}`).catch(fail); };
+</script>{% endblock %}

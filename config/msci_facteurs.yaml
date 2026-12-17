@@ -1,0 +1,11 @@
+# Univers msci_facteurs : facteurs MSCI Europe et Monde (ETF iShares / Amundi, cours Yahoo ajustés), hors Bloomberg.
+# Producteur : ../weekly_report/MSCI_Facteurs/msci_facteurs.py, qui choisit les ETF et exporte
+# leurs cours dans le CSV ci-dessous (date, ticker, region, factor, currency, close). Le DataLoader ne télécharge
+# rien : il relit tout l'export à chaque passe (dl.sources.msci_facteurs). Les tickers sont les symboles Yahoo
+# (IEVL.L, IWMO.L...), pour ne pas les confondre avec les codes Bloomberg des mêmes ETF.
+# Devises : celles de la cotation Yahoo, sans conversion (IEFM.L et IEFQ.L en pence sterling, GBp).
+universe: msci_facteurs
+label: "Facteurs MSCI Europe et Monde"
+export: "/data/shared/Reporting Hebdo/Facteurs/msci_facteurs_cours.csv"
+# Au-delà, l'export est jugé périmé et la passe s'arrête sans écrire (le script producteur n'a pas tourné).
+max_age_days: 5

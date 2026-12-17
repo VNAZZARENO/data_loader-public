@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Alertes qualité{% endblock %}
+{% block main %}
+<div class="pagehead"><div class="grow"><h1>Alertes qualité</h1>
+ <p class="lede">Contrôles lancés après chaque passe sur la couche brute. Une alerte reste ouverte tant que la passe suivante la reproduit.</p></div>
+ <div class="seg" id="st" data-value="ouverte"><button data-v="ouverte" class="on">Ouvertes</button><button data-v="acquittee">Acquittées</button><button data-v="close">Closes</button></div></div>
+<div class="card flush" style="padding:0" id="list"></div>
+{% endblock %}
+{% block script %}<script>
+const TYPE = {absent: "absent", fige: "figé", saut: "saut", vide: "vide", devise: "devise", classeur_reecrit: "classeur", disposition: "disposition"};
+function draw(rows) {
+  $("#list").innerHTML = rows.map(a => `<div class="alert" data-id="${esc(a.id)}" data-u="${esc(a.universe)}">${tag(a.gravite, TYPE[a.type] || a.type)}
+    <div><b>${esc(a.titre)}</b><p>${esc(a.detail)}</p>${a.tickers.length ? `<div class="tks">${esc(a.tickers.slice(0, 6).join(" · "))}${a.tickers.length > 6 ? ` · … (+${a.tickers.length - 6})` : ""}</div>` : ""}
+    <p class="muted" style="font-size:11.5px">Depuis ${fmtDT(a.premiere)} · ${plural(a.n_passes, "passe")}</p></div>
+    <div class="row" style="margin:0"><a class="btn sm" href="${UI}/u/${encodeURIComponent(a.universe)}#quality">Ouvrir l'univers</a>
+    ${a.statut === "ouverte" ? `<button class="sm ghost" data-ack>Acquitter</button>` : ""}</div></div>`).join("")
+    || `<p class="muted" style="padding:22px;text-align:center">Aucune alerte.</p>`;
+  enter($$("#list .alert").slice(0, 20));
+}
+const load = () => api("GET", `/v2/alerts?status=${$("#st").dataset.value}`).then(draw).catch(fail);
+seg($("#st"), load);
+$("#list").addEventListener("click", e => { const b = e.target.closest("[data-ack]"); if (!b) return; const row = b.closest(".alert");
+  api("POST", `/v2/alerts/${encodeURIComponent(row.dataset.u)}/${encodeURIComponent(row.dataset.id)}/ack`).then(() => { toast("Alerte acquittée"); load(); }).catch(fail); });
+load();
+</script>{% endblock %}
